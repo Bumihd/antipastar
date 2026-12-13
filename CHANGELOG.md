@@ -61,6 +61,7 @@
    - `SIEM_MAX_BACKLOG` (default `500000`): bound on waiting documents per
      integration; the cleanup every 6 hours drops the oldest above it.
    - `SIEM_FILE_DIR` (default `/var/log/pastegate`): directory of the file destination.
+
    Details: [docs/siem/README.md](docs/siem/README.md).
 7. A database downgrade below `0012_siem` is refused once the audit log contains an
    entry without a user (for example `siem_key_rotated`).
@@ -152,6 +153,7 @@
   - a severity threshold (all, medium and higher, high and critical, critical only);
   - the language. Without a language from the organisation the extension follows the
     browser language and any language can be chosen.
+
   The organisation always wins: with the policy `enforce: true` or `allow_bypass: false`
   these settings are locked and marked "Managed by your organisation"; stored local
   exceptions, categories turned off and a raised threshold do not apply and are shown as
@@ -174,6 +176,7 @@
     the Wazuh agent.
   - Microsoft Sentinel through the Azure Monitor Logs Ingestion API (Entra ID app with
     client secret; Bicep template for table, data collection rule and role assignment).
+
   Each integration can filter by action and minimum severity and can include the URL
   hash (off by default).
 - New dashboard page "SIEM integrations": itsec and infosec create, change, delete and

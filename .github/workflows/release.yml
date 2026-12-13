@@ -51,8 +51,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
+          # CHANGELOG section of this version, wrapped lines joined (GitHub shows every line break)
+          python3 scripts/ci/release_notes.py "$GITHUB_REF_NAME" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           prerelease=""
           case "$GITHUB_REF_NAME" in *-alpha*|*-beta*|*-rc*) prerelease="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" $prerelease --title "Pastegate ${GITHUB_REF_NAME}" \
-            --notes "$notes" pastegate-"${GITHUB_REF_NAME}".zip*
+            --notes-file "$RUNNER_TEMP/notes.md" pastegate-"${GITHUB_REF_NAME}".zip*
