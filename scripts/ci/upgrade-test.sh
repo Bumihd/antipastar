@@ -128,10 +128,25 @@ install_log_uses_package() {
     fi
 }
 
+# .env after an update: the old file unchanged, at most a new INTEGRATIONS_KEY line
+# appended (added by --update since 0.2.0). Its state becomes the expected .env.
+env_only_gained_integrations_key() {
+    local env=/opt/pastegate/backend/.env old="$WORK/env.before" size rest
+    size="$(stat -c %s "$old")"
+    head -c "$size" "$env" | cmp -s - "$old" || fail ".env: existing lines were changed by the update"
+    rest="$(tail -c +"$((size + 1))" "$env")"
+    if [[ -n "$rest" ]] && ! [[ "$rest" =~ ^$'\n'?INTEGRATIONS_KEY=[0-9a-f]{64}$ ]]; then
+        fail ".env: the update added more than INTEGRATIONS_KEY"
+    fi
+    if [[ -n "$rest" ]]; then echo "ok   .env kept, INTEGRATIONS_KEY added"; else echo "ok   .env unchanged"; fi
+    cp -p "$env" "$WORK/env.expected"
+}
+
 checks() {
     python3 -I "$CHECK" verify --base https://localhost --cafile "$CA" --state "$STATE" \
         --expect-version "$NEW_VERSION"
     sha256sum -c "$WORK/before.sha256"
+    cmp -s /opt/pastegate/backend/.env "$WORK/env.expected" || fail ".env changed"
     curl -fsS --cacert "$CA" https://localhost/ | grep -q '<div id="root">' || fail "dashboard not served"
     local allowed_hidden=()
     if [[ "$RUNTIME" == native ]]; then
@@ -171,7 +186,8 @@ if [[ "$FRESH" == yes ]]; then
     step "Setup wizard and test data"
     wait_ready
     python3 -I "$CHECK" seed --base https://localhost --cafile "$CA" --state "$STATE"
-    sha256sum /opt/pastegate/backend/.env /etc/nginx/sites-available/pastegate > "$WORK/before.sha256"
+    sha256sum /etc/nginx/sites-available/pastegate > "$WORK/before.sha256"
+    cp -p /opt/pastegate/backend/.env "$WORK/env.expected"
     step "Checks"
     checks
     printf '\nfresh install test passed: %s, %s\n' "$RUNTIME" "$NEW_VERSION"
@@ -192,7 +208,8 @@ unzip -q "$OLD_ZIP" -d "$WORK/old"
 step "Test data"
 wait_ready
 python3 -I "$CHECK" seed --base https://localhost --cafile "$CA" --state "$STATE"
-sha256sum /opt/pastegate/backend/.env /etc/nginx/sites-available/pastegate > "$WORK/before.sha256"
+sha256sum /etc/nginx/sites-available/pastegate > "$WORK/before.sha256"
+cp -p /opt/pastegate/backend/.env "$WORK/env.before"
 
 remove_node
 
@@ -200,6 +217,7 @@ step "Update to $NEW_VERSION"
 ( cd "$WORK/new/pastegate" && bash ./install.sh --update --yes ) 2>&1 | mask | tee "$WORK/update.log"
 install_log_uses_package "$WORK/update.log"
 python_provided "$WORK/update.log"
+env_only_gained_integrations_key
 
 step "Checks after the update"
 wait_ready
