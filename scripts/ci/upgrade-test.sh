@@ -26,6 +26,7 @@ OLD_VERSION=0.1.1-alpha.1
 OLD_URL="https://github.com/Bumihd/pastegate/releases/download/v${OLD_VERSION}/pastegate-v${OLD_VERSION}.zip"
 OLD_SHA256=6e6b5f3379d0d08efd014378a26a5ea3e6a12c91f8387c2d3b9483f897ff6f18
 CHECK="$(dirname "$(realpath "$0")")/upgrade_check.py"
+REDACT="$(dirname "$(realpath "$0")")/redact.sed"
 WORK="$(mktemp -d)"
 STATE="$WORK/state.json"
 CA=/etc/pastegate/tls/fullchain.pem
@@ -63,8 +64,9 @@ remove_node() {
     echo "node: $(command -v node || echo none)"
 }
 
-# install.sh output without the setup token (job logs can be public)
-mask() { sed -E 's/[0-9a-f]{64}/<redacted>/g'; }
+# Output without secrets (job logs can be public): names stay, values are hidden.
+# Everything this script prints from install.sh, the services or files goes through it.
+mask() { sed -E -f "$REDACT"; }
 
 alembic_head() {  # the revision of the package that no other revision points to
     python3 -I - "$WORK/new/pastegate/backend/alembic/versions" << 'PYEOF'
@@ -225,7 +227,7 @@ checks
 
 step "Second update (no changes expected)"
 ( cd "$WORK/new/pastegate" && bash ./install.sh --update --yes ) > "$WORK/update2.log" 2>&1 \
-    || { tail -30 "$WORK/update2.log"; fail "second update failed"; }
+    || { tail -30 "$WORK/update2.log" | mask; fail "second update failed"; }
 if grep -q "Rebuilding the Python environment" "$WORK/update2.log"; then
     fail "second update rebuilt the Python environment"
 fi

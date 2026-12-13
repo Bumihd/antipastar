@@ -139,6 +139,12 @@ detect_runtime() {
     echo "native"
 }
 
+# Compose output without secret values. podman-compose prints the podman commands it
+# runs, including '-e POSTGRES_PASSWORD=...'; the name stays, the value is hidden.
+hide_secrets() {
+    sed -E "s/([A-Za-z0-9_]*(PASSWORD|SECRET|SALT|TOKEN|_KEY)[A-Za-z0-9_]*=)[^ ,'\"]+/\1***/g"
+}
+
 compose_cmd() {  # echo the matching compose command for the selected runtime
     if [[ "$RUNTIME_EFF" == "podman" ]]; then
         if command -v podman-compose &>/dev/null; then echo "podman-compose";
@@ -538,7 +544,7 @@ install_container() {
     fi
 
     info "Building images and starting containers ($COMPOSE)…"
-    ( cd "$INSTALL_DIR" && $COMPOSE -f compose.yml up -d --build )
+    ( cd "$INSTALL_DIR" && $COMPOSE -f compose.yml up -d --build ) 2>&1 | hide_secrets
     success "Containers running"
 
     configure_nginx "127.0.0.1:8000"
@@ -629,7 +635,7 @@ update_container() {
     # 'down' (containers + network, never volumes) before 'up': otherwise compose may
     # keep a network with an old subnet, and FORWARDED_ALLOW_IPS would not match it.
     ( cd "$INSTALL_DIR" && $COMPOSE -f compose.yml build \
-        && $COMPOSE -f compose.yml down && $COMPOSE -f compose.yml up -d )
+        && $COMPOSE -f compose.yml down && $COMPOSE -f compose.yml up -d ) 2>&1 | hide_secrets
     success "Containers running"
 }
 

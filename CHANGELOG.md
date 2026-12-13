@@ -97,6 +97,13 @@
   the policy sets `user_identity` or `report_identity: true`.
 - Fewer extension permissions: `clipboardRead`, `scripting` and `activeTab` are removed,
   `identity` is optional.
+- **The database password was shown in the terminal on Podman installations.**
+  podman-compose prints the commands it runs, including `POSTGRES_PASSWORD=...`, so
+  `install.sh` and `install.sh --update` showed the password, and it could end up in
+  terminal logs or support tickets. The installer now shows `POSTGRES_PASSWORD=***`.
+  Docker installations were not affected. The database port is not published, so the
+  password only works inside the container network; if such output was shared, treat the
+  password as known.
 
 ### Changed
 

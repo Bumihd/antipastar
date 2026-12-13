@@ -808,3 +808,24 @@ def test_container_gets_the_siem_log_directory(tmp_path):
     assert r.returncode == 0, r.stderr
     assert _mode(state) == 0o700 and _mode(logs) == 0o750
     assert '      - ${SIEM_LOG_DIR}:/var/log/pastegate:Z\n' in _function('write_compose')
+
+
+def test_compose_output_hides_secret_values():
+    script = '\n'.join([HELPERS, _function('hide_secrets'), 'hide_secrets'])
+    line = 'podman run -d -e POSTGRES_USER=pastegate -e POSTGRES_PASSWORD=a815b8c0ffee --label x\n'
+    r = subprocess.run(
+        ['bash', '-c', script], input=line + "['-e', 'SECRET_KEY=abc']\n", capture_output=True, text=True
+    )
+    assert r.returncode == 0, r.stderr
+    assert 'a815b8c0ffee' not in r.stdout and 'abc' not in r.stdout
+    assert 'POSTGRES_PASSWORD=***' in r.stdout and 'POSTGRES_USER=pastegate' in r.stdout
+
+
+def test_every_compose_start_goes_through_hide_secrets():
+    src = _source()
+    starts = [line for line in src.splitlines() if re.search(r'\$COMPOSE -f compose\.yml (up|build)', line)]
+    assert starts
+    for line in starts:
+        # the command may continue on the next line; the filter ends the statement
+        tail = src[src.index(line) :].split('\n', 2)
+        assert 'hide_secrets' in line or 'hide_secrets' in tail[1], line
