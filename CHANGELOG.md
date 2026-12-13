@@ -4,6 +4,27 @@
 
 ## [0.2.0-alpha.1] - 2026-12-13
 
+### Highlights
+
+- **Standalone mode:** the extension works without a server. Users get a settings page,
+  a local history of the last 50 warnings and an onboarding page; nothing leaves the
+  browser. Rules of an organisation always take priority over local settings.
+- **SIEM integration:** the server forwards events to Wazuh and other syslog receivers,
+  to Microsoft Sentinel or to a local file. Delivery runs in the background and never
+  blocks event ingest.
+- **Security fixes:** websites can no longer read the API key from the extension, the
+  warning dialog can no longer be clicked by the page, and pastes in iframes, web
+  components and dropped text are checked. Each API key can register only a limited
+  number of new devices per hour.
+- **Identity only when the organisation turns it on:** the extension no longer sends the
+  browser profile e-mail by default. The organisation enables it in the browser policy
+  or in the extension build.
+- **Tested installation, no Node.js on servers:** release packages contain the built
+  dashboard. CI installs and upgrades from 0.1.1-alpha.1 on Ubuntu 22.04 and 24.04,
+  natively and with Docker and Podman.
+- **Dependency upgrade:** all backend, dashboard and test dependencies are on current
+  versions, with Python 3.13 and Node.js 26 in CI and no known vulnerabilities.
+
 ### Upgrade (read first)
 
 1. Make a backup of the database and of `/opt/pastegate/backend/.env` (see 0.1.1-alpha.1).
