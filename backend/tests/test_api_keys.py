@@ -1,13 +1,19 @@
 import io
+import json
 import re
 import zipfile
 
-from app.models.models import ApiKey, UserRole
+from sqlalchemy import select
+
+from app.models.models import ApiKey, AuditLog, UserRole
 
 
 def _build(client, headers, key_id, **extra):
-    r = client.post('/api/v1/admin/build-extension', headers=headers,
-                    json={'lang': 'en', 'key_id': key_id, 'server_url': 'https://ps.example.com', **extra})
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'lang': 'en', 'key_id': key_id, 'server_url': 'https://ps.example.com', **extra},
+    )
     assert r.status_code == 200, r.text
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         config = zf.read('extension/config.js').decode()
@@ -60,8 +66,11 @@ def test_revoking_base_cascades(client, make_user, login):
 
 def test_build_rejects_unknown_key(client, make_user, login):
     headers = login(make_user(UserRole.admin).username)
-    r = client.post('/api/v1/admin/build-extension', headers=headers,
-                    json={'lang': 'en', 'key_id': '00000000-0000-0000-0000-000000000000'})
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'lang': 'en', 'key_id': '00000000-0000-0000-0000-000000000000'},
+    )
     assert r.status_code == 404
     r = client.post('/api/v1/admin/build-extension', headers=headers, json={'lang': 'en', 'key_id': 'not-a-uuid'})
     assert r.status_code == 422
@@ -70,9 +79,60 @@ def test_build_rejects_unknown_key(client, make_user, login):
 def test_build_zip_excludes_tests(client, make_user, login):
     headers = login(make_user(UserRole.admin).username)
     base = client.post('/api/v1/admin/api-keys', headers=headers, json={'name': 'Z'}).json()
-    r = client.post('/api/v1/admin/build-extension', headers=headers,
-                    json={'lang': 'en', 'key_id': base['id'], 'server_url': 'https://ps.example.com'})
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'lang': 'en', 'key_id': base['id'], 'server_url': 'https://ps.example.com'},
+    )
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert 'extension/manifest.json' in names and 'extension/custom-rules.js' in names
     assert not any('/tests/' in n or n.endswith('.md') for n in names)
     assert names.count('extension/config.js') == 1
+
+
+def _build_zip(client, headers, key_id, **extra) -> zipfile.ZipFile:
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'lang': 'en', 'key_id': key_id, 'server_url': 'https://ps.example.com', **extra},
+    )
+    assert r.status_code == 200, r.text
+    return zipfile.ZipFile(io.BytesIO(r.content))
+
+
+def test_build_without_identity_keeps_permission_optional(client, make_user, login):
+    headers = login(make_user(UserRole.admin).username)
+    base = client.post('/api/v1/admin/api-keys', headers=headers, json={'name': 'Plain'}).json()
+
+    with _build_zip(client, headers, base['id']) as zf:
+        config = zf.read('extension/config.js').decode()
+        manifest = json.loads(zf.read('extension/manifest.json'))
+    assert 'report_identity: false' in config
+    assert 'identity' not in manifest['permissions']
+    assert {'identity', 'identity.email'} <= set(manifest['optional_permissions'])
+
+
+def test_build_with_identity_requires_permission(client, make_user, login, db):
+    headers = login(make_user(UserRole.admin).username)
+    base = client.post('/api/v1/admin/api-keys', headers=headers, json={'name': 'Named'}).json()
+
+    with _build_zip(client, headers, base['id'], report_identity=True) as zf:
+        config = zf.read('extension/config.js').decode()
+        manifest = json.loads(zf.read('extension/manifest.json'))
+    assert 'report_identity: true' in config
+    assert {'identity', 'identity.email'} <= set(manifest['permissions'])
+    assert 'identity' not in manifest.get('optional_permissions', [])
+    # The audit entry records the choice
+    entry = db.scalars(select(AuditLog).where(AuditLog.action == 'extension_build')).one()
+    assert entry.reason == 'report_identity'
+
+
+def test_build_report_identity_must_be_boolean(client, make_user, login):
+    headers = login(make_user(UserRole.admin).username)
+    base = client.post('/api/v1/admin/api-keys', headers=headers, json={'name': 'Bad'}).json()
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'lang': 'en', 'key_id': base['id'], 'report_identity': 'maybe'},
+    )
+    assert r.status_code == 422

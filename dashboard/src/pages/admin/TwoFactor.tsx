@@ -10,16 +10,17 @@ const TOTP_APPS = ['Google Authenticator', 'Aegis', 'Microsoft Authenticator']
 
 export default function TwoFactor() {
   const { t } = useLang()
-  const [step,    setStep]    = useState<'init'|'scan'|'verify'|'done'>('init')
-  const [qr,      setQr]      = useState('')
-  const [secret,  setSecret]  = useState('')
-  const [code,    setCode]    = useState('')
-  const [error,   setError]   = useState('')
+  const [step, setStep] = useState<'init' | 'scan' | 'verify' | 'done'>('init')
+  const [qr, setQr] = useState('')
+  const [secret, setSecret] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [copied,  setCopied]  = useState(false)
+  const [copied, setCopied] = useState(false)
 
   const setup = async () => {
-    setLoading(true); setError('')
+    setLoading(true)
+    setError('')
     try {
       const data = await auth.totpSetup()
       setQr(data.qr_image)
@@ -27,18 +28,26 @@ export default function TwoFactor() {
       setStep('scan')
     } catch (e: any) {
       setError(e.message || t('unknown_error'))
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   const verify = async () => {
-    if (code.length !== 6) { setError(t('login_totp')); return }
-    setLoading(true); setError('')
+    if (code.length !== 6) {
+      setError(t('login_totp'))
+      return
+    }
+    setLoading(true)
+    setError('')
     try {
       await auth.totpConfirm(code)
       setStep('done')
     } catch (e: any) {
       setError(e.message || t('twofa_invalid_code'))
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   const copySecret = () => {
@@ -56,8 +65,7 @@ export default function TwoFactor() {
       {step === 'init' && (
         <Card>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.7, marginBottom: 20 }}>
-            {t('twofa_intro')}{' '}
-            {t('twofa_compatible')}{' '}
+            {t('twofa_intro')} {t('twofa_compatible')}{' '}
             {TOTP_APPS.map((app, i) => (
               <span key={app}>
                 <span style={{ color: 'var(--text)', fontWeight: 500 }}>{app}</span>
@@ -66,7 +74,11 @@ export default function TwoFactor() {
             ))}
             {t('twofa_compatible_rest')}
           </p>
-          {error && <div style={{ marginBottom: 14 }}><Alert>{error}</Alert></div>}
+          {error && (
+            <div style={{ marginBottom: 14 }}>
+              <Alert>{error}</Alert>
+            </div>
+          )}
           <Btn onClick={setup} disabled={loading} style={fullWidth}>
             {loading ? t('loading_short') : t('twofa_setup_now')}
           </Btn>
@@ -83,23 +95,41 @@ export default function TwoFactor() {
 
             {/* Manual key */}
             <div style={{ marginTop: 14 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-                {t('twofa_manual')}
-              </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', gap: 8,
-                background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-                borderRadius: 'var(--radius)', padding: '8px 12px',
-              }}>
-                <code style={{ fontSize: 13, color: 'var(--text)', flex: 1,
-                  letterSpacing: '0.1em', wordBreak: 'break-all' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>{t('twofa_manual')}</div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                  padding: '8px 12px',
+                }}
+              >
+                <code
+                  style={{
+                    fontSize: 13,
+                    color: 'var(--text)',
+                    flex: 1,
+                    letterSpacing: '0.1em',
+                    wordBreak: 'break-all',
+                  }}
+                >
                   {secret}
                 </code>
-                <button onClick={copySecret} title={t('twofa_copy_secret')} aria-label={t('twofa_copy_secret')}
+                <button
+                  onClick={copySecret}
+                  title={t('twofa_copy_secret')}
+                  aria-label={t('twofa_copy_secret')}
                   style={{
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    color: copied ? 'var(--text)' : 'var(--text-muted)', flexShrink: 0,
-                  }}>
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: copied ? 'var(--text)' : 'var(--text-muted)',
+                    flexShrink: 0,
+                  }}
+                >
                   {copied ? <Check size={15} /> : <Copy size={15} />}
                 </button>
               </div>
@@ -119,19 +149,33 @@ export default function TwoFactor() {
             inputMode="numeric"
             autoComplete="one-time-code"
             style={{
-              width: '100%', padding: '14px', fontSize: 22, textAlign: 'center',
-              letterSpacing: '0.4em', background: 'var(--bg-elevated)',
+              width: '100%',
+              padding: '14px',
+              fontSize: 22,
+              textAlign: 'center',
+              letterSpacing: '0.4em',
+              background: 'var(--bg-elevated)',
               border: `1px solid ${error ? 'var(--sev-critical)' : 'var(--border)'}`,
-              borderRadius: 'var(--radius)', color: 'var(--text)',
-              marginBottom: 12, fontFamily: 'monospace', fontVariantNumeric: 'tabular-nums',
+              borderRadius: 'var(--radius)',
+              color: 'var(--text)',
+              marginBottom: 12,
+              fontFamily: 'monospace',
+              fontVariantNumeric: 'tabular-nums',
             }}
             value={code}
-            onChange={e => { setCode(e.target.value.replace(/\D/g,'').slice(0,6)); setError('') }}
+            onChange={e => {
+              setCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+              setError('')
+            }}
             placeholder="000000"
             maxLength={6}
             autoFocus
           />
-          {error && <div style={{ marginBottom: 12 }}><Alert>{error}</Alert></div>}
+          {error && (
+            <div style={{ marginBottom: 12 }}>
+              <Alert>{error}</Alert>
+            </div>
+          )}
           <Btn onClick={verify} disabled={loading || code.length !== 6} style={fullWidth}>
             {loading ? t('loading_short') : t('btn_activate_2fa')}
           </Btn>
@@ -144,20 +188,23 @@ export default function TwoFactor() {
       {step === 'done' && (
         <Card>
           <div style={{ textAlign: 'center', padding: '16px 0' }}>
-            <div style={{
-              width: 48, height: 48, borderRadius: '50%',
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 16px',
+              }}
+            >
               <Check size={24} color="var(--text)" />
             </div>
-            <h2 style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>
-              {t('twofa_done')}
-            </h2>
-            <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.7 }}>
-              {t('twofa_done_desc')}
-            </p>
+            <h2 style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>{t('twofa_done')}</h2>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.7 }}>{t('twofa_done_desc')}</p>
           </div>
         </Card>
       )}

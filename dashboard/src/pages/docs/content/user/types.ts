@@ -1,5 +1,5 @@
-// Struktur der Benutzer-Handbücher. Jede Sprachdatei muss exakt diese Form haben.
-// Texte: `\n` = Zeilenumbruch, `code` und **fett** als Inline-Markup.
+// Structure of the user manuals. Every language file must have exactly this shape.
+// Texts: `\n` = line break, `code` and **bold** as inline markup.
 
 export interface DocItem {
   heading: string

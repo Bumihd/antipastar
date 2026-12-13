@@ -1,0 +1,10 @@
+{
+  "singleQuote": true,
+  "semi": false,
+  "printWidth": 120,
+  "arrowParens": "avoid",
+  "quoteProps": "preserve",
+  "overrides": [
+    { "files": ["extension/**/*.js", "extension/**/*.mjs", "scripts/**/*.mjs"], "options": { "semi": true } }
+  ]
+}

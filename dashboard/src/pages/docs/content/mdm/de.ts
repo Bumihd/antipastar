@@ -1,7 +1,8 @@
 import type { MdmDoc } from './types'
 
 const de: MdmDoc = {
-  intro: 'Anleitung zum zentralen Rollout der Pastegate-Extension über ein MDM-System. User müssen nichts konfigurieren — alles wird zentral gesteuert.',
+  intro:
+    'Anleitung zum zentralen Rollout der Pastegate-Extension über ein MDM-System. User müssen nichts konfigurieren — alles wird zentral gesteuert.',
   step1: {
     title: 'Schritt 1 – Extension-Paket generieren',
     lead: 'Im Dashboard unter **Extension bauen**:',
@@ -11,7 +12,8 @@ const de: MdmDoc = {
       'Server-URL prüfen: Die Geräte müssen sie per HTTPS mit gültigem Zertifikat erreichen',
       '„Extension-Paket herunterladen" klicken',
     ],
-    zipNote: 'Das ZIP enthält die Extension mit eingebetteter `config.js`. Jeder Build erzeugt einen neuen Deploy-Key, der mit dem gewählten Basis-Key verknüpft ist:',
+    zipNote:
+      'Das ZIP enthält die Extension mit eingebetteter `config.js`. Jeder Build erzeugt einen neuen Deploy-Key, der mit dem gewählten Basis-Key verknüpft ist:',
   },
   intune: {
     optionA: 'Option A – Zwangsinstallation über den Einstellungskatalog (empfohlen)',
@@ -22,10 +24,13 @@ const de: MdmDoc = {
       'Einstellung hinzufügen: Google Chrome → Extensions → `Configure extension management settings`',
       'Folgendes JSON eintragen (`EXTENSION_ID` ersetzen):',
     ],
-    webStoreNote: 'Die Update-URL oben ist der Chrome Web Store. Für ein selbst gehostetes Paket stattdessen die URL des eigenen Update-Manifests eintragen (siehe Option B).',
+    webStoreNote:
+      'Die Update-URL oben ist der Chrome Web Store. Für ein selbst gehostetes Paket stattdessen die URL des eigenen Update-Manifests eintragen (siehe Option B).',
     configTitle: 'Verwaltete Konfiguration (optional)',
-    configLead: 'Chrome liest die verwaltete Konfiguration von Extensions aus dem Policy-Schlüssel `3rdparty`. Diese Registry-Werte verteilen, z. B. per Intune-PowerShell-Script (Geräte → Skripts und Wartungen):',
-    precedenceNote: 'Vom Extension-Builder eingebettete Werte (`config.js`) haben Vorrang. Die verwaltete Konfiguration füllt nur Felder, die das Paket nicht enthält — sie wird also vor allem für ein generisches Paket ohne eingebetteten Key gebraucht.',
+    configLead:
+      'Chrome liest die verwaltete Konfiguration von Extensions aus dem Policy-Schlüssel `3rdparty`. Diese Registry-Werte verteilen, z. B. per Intune-PowerShell-Script (Geräte → Skripts und Wartungen):',
+    precedenceNote:
+      'Vom Extension-Builder eingebettete Werte (`config.js`) haben Vorrang. Die verwaltete Konfiguration füllt nur Felder, die das Paket nicht enthält — sie wird also vor allem für ein generisches Paket ohne eingebetteten Key gebraucht.',
     optionB: 'Option B – Selbst gehostetes Paket (CRX)',
     optionBSteps: [
       'ZIP entpacken und als CRX packen: `chrome://extensions` → Entwicklermodus → Erweiterung packen. Die erzeugte .pem-Datei aufbewahren — sie bestimmt die Extension-ID.',
@@ -40,7 +45,8 @@ const de: MdmDoc = {
       'Application & Custom Settings → Upload · Preference Domain: `com.google.Chrome`',
       'Property List für die Zwangsinstallation:',
     ],
-    configLead: 'Für die verwaltete Konfiguration eine zweite Payload mit der Preference Domain `com.google.Chrome.extensions.EXTENSION_ID` anlegen:',
+    configLead:
+      'Für die verwaltete Konfiguration eine zweite Payload mit der Preference Domain `com.google.Chrome.extensions.EXTENSION_ID` anlegen:',
     scope: 'Scope: die Computergruppen, die den Rollout erhalten sollen.',
   },
   gpo: {
@@ -49,7 +55,8 @@ const de: MdmDoc = {
       'Gruppenrichtlinienverwaltung → Computerkonfiguration → Richtlinien → Administrative Vorlagen → Google Chrome → Extensions',
       '**Configure the list of force-installed apps and extensions** → `EXTENSION_ID;UPDATE_URL` eintragen',
     ],
-    configLead: 'Verwaltete Konfiguration (optional): Computerkonfiguration → Einstellungen → Windows-Einstellungen → Registrierung, diese Werte anlegen:',
+    configLead:
+      'Verwaltete Konfiguration (optional): Computerkonfiguration → Einstellungen → Windows-Einstellungen → Registrierung, diese Werte anlegen:',
   },
   manual: {
     title: 'Manuell (Entwicklung / Test)',

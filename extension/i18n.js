@@ -12,9 +12,10 @@
 // chrome.storage.local. Content scripts and the popup only read ui_lang.
 
 const PG_FALLBACK_LANG = 'en';
-const PG_LANG_KEY      = 'ui_lang';        // storage.local, effective language
-const PG_ORG_LANG_KEY  = 'org_lang';       // storage.local, organization language
-const PG_OVERRIDE_KEY  = 'lang_override';  // storage.sync, user's choice (org language or en only)
+const PG_LANG_KEY = 'ui_lang'; // storage.local, effective language
+const PG_ORG_LANG_KEY = 'org_lang'; // storage.local, organization language
+const PG_OVERRIDE_KEY = 'lang_override'; // storage.sync, user's choice
+const PG_ORG_MANAGED_KEY = 'org_lang_managed'; // storage.local, true if the organisation set the language
 
 function psLocales() {
   return globalThis.PG_LOCALES || {};
@@ -37,14 +38,23 @@ function isSupportedLang(lang, supported = supportedLangs()) {
 }
 
 // No chrome.* access, so it is testable in node (tests/i18n.test.js).
-// Org language: /config default_lang > MDM lang > config.js lang > en.
-// The override only counts if it is the org language or en.
-function resolveLang({ serverLang, managedLang, configLang, override, supported = supportedLangs() } = {}) {
-  const pick = (l) => (isSupportedLang(l, supported) ? normLang(l) : null);
-  const org = pick(serverLang) || pick(managedLang) || pick(configLang) || PG_FALLBACK_LANG;
-  const ov  = pick(override);
-  const effective = ov && (ov === org || ov === PG_FALLBACK_LANG) ? ov : org;
-  return { org, effective };
+// Org language: /config default_lang > MDM lang > config.js lang. Without one
+// (standalone) the browser language counts, else en.
+// The user's override: with an org language only that language or en; without
+// one any supported language.
+function resolveLang({ serverLang, managedLang, configLang, uiLang, override, supported = supportedLangs() } = {}) {
+  const pick = l => (isSupportedLang(l, supported) ? normLang(l) : null);
+  const orgSet = pick(serverLang) || pick(managedLang) || pick(configLang);
+  const org = orgSet || pick(uiLang) || PG_FALLBACK_LANG;
+  const ov = pick(override);
+  const effective = ov && (!orgSet || ov === org || ov === PG_FALLBACK_LANG) ? ov : org;
+  return { org, effective, managed: !!orgSet };
+}
+
+// Languages the user may choose: all, or the org language and en.
+function selectableLangs({ org, managed }, supported = supportedLangs()) {
+  if (!managed) return supported.slice();
+  return [...new Set([org, PG_FALLBACK_LANG])].filter(l => supported.includes(l));
 }
 
 let _lang = PG_FALLBACK_LANG;
@@ -52,9 +62,9 @@ let _i18nReady = null;
 
 function initI18n() {
   if (_i18nReady) return _i18nReady;
-  _i18nReady = new Promise((resolve) => {
+  _i18nReady = new Promise(resolve => {
     try {
-      chrome.storage.local.get([PG_LANG_KEY, PG_ORG_LANG_KEY], (data) => {
+      chrome.storage.local.get([PG_LANG_KEY, PG_ORG_LANG_KEY], data => {
         setI18nLang((data && (data[PG_LANG_KEY] || data[PG_ORG_LANG_KEY])) || PG_FALLBACK_LANG);
         resolve();
       });
@@ -80,7 +90,7 @@ function getI18nLang() {
 function t(key, vars = {}) {
   const locales = psLocales();
   const dict = locales[_lang] || {};
-  const ref  = locales[PG_FALLBACK_LANG] || {};
+  const ref = locales[PG_FALLBACK_LANG] || {};
   let str = typeof dict[key] === 'string' && dict[key] ? dict[key] : ref[key];
   // Objects (e.g. rules) or missing keys -> return the key (rules go through tRule)
   if (typeof str !== 'string' || !str) return key;
@@ -103,8 +113,20 @@ function tRule(ruleId, fallbackName, fallbackDesc) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    PG_FALLBACK_LANG, PG_LANG_KEY, PG_ORG_LANG_KEY, PG_OVERRIDE_KEY,
-    supportedLangs, normLang, isSupportedLang, resolveLang,
-    initI18n, setI18nLang, getI18nLang, t, tRule,
+    PG_FALLBACK_LANG,
+    PG_LANG_KEY,
+    PG_ORG_LANG_KEY,
+    PG_OVERRIDE_KEY,
+    PG_ORG_MANAGED_KEY,
+    supportedLangs,
+    normLang,
+    isSupportedLang,
+    resolveLang,
+    selectableLangs,
+    initI18n,
+    setI18nLang,
+    getI18nLang,
+    t,
+    tRule,
   };
 }

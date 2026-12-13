@@ -50,3 +50,4 @@ build/
 Thumbs.db
 .idea/
 *.swp
+dashboard/tests/smoke/server.log

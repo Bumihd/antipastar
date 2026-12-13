@@ -1,7 +1,8 @@
 import type { MdmDoc } from './types'
 
 const en: MdmDoc = {
-  intro: 'How to roll out the Pastegate extension centrally with an MDM system. Users do not need to configure anything — everything is managed centrally.',
+  intro:
+    'How to roll out the Pastegate extension centrally with an MDM system. Users do not need to configure anything — everything is managed centrally.',
   step1: {
     title: 'Step 1 – Generate the extension package',
     lead: 'In the dashboard under **Build extension**:',
@@ -11,7 +12,8 @@ const en: MdmDoc = {
       'Check the server URL: devices must reach it over HTTPS with a valid certificate',
       'Click "Download extension package"',
     ],
-    zipNote: 'The ZIP contains the extension with an embedded `config.js`. Every build creates a new deploy key that is linked to the selected base key:',
+    zipNote:
+      'The ZIP contains the extension with an embedded `config.js`. Every build creates a new deploy key that is linked to the selected base key:',
   },
   intune: {
     optionA: 'Option A – Force install via settings catalog (recommended)',
@@ -22,10 +24,13 @@ const en: MdmDoc = {
       'Add setting: Google Chrome → Extensions → `Configure extension management settings`',
       'Enter the JSON below (replace `EXTENSION_ID`):',
     ],
-    webStoreNote: 'The update URL above is the Chrome Web Store. For a self-hosted package, use the URL of your own update manifest instead (see option B).',
+    webStoreNote:
+      'The update URL above is the Chrome Web Store. For a self-hosted package, use the URL of your own update manifest instead (see option B).',
     configTitle: 'Managed configuration (optional)',
-    configLead: 'Chrome reads managed configuration for extensions from the `3rdparty` policy key. Deploy these registry values, for example with an Intune PowerShell script (Devices → Scripts and remediations):',
-    precedenceNote: 'Values embedded by the extension builder (`config.js`) take precedence. Managed configuration only fills fields the package does not contain, so it is mainly needed for a generic package without an embedded key.',
+    configLead:
+      'Chrome reads managed configuration for extensions from the `3rdparty` policy key. Deploy these registry values, for example with an Intune PowerShell script (Devices → Scripts and remediations):',
+    precedenceNote:
+      'Values embedded by the extension builder (`config.js`) take precedence. Managed configuration only fills fields the package does not contain, so it is mainly needed for a generic package without an embedded key.',
     optionB: 'Option B – Self-hosted package (CRX)',
     optionBSteps: [
       'Unzip the package and pack it as CRX: `chrome://extensions` → Developer mode → Pack extension. Keep the generated .pem file — it determines the extension ID.',
@@ -40,7 +45,8 @@ const en: MdmDoc = {
       'Application & Custom Settings → Upload · Preference domain: `com.google.Chrome`',
       'Property list for the force install:',
     ],
-    configLead: 'For the managed configuration, add a second payload with preference domain `com.google.Chrome.extensions.EXTENSION_ID`:',
+    configLead:
+      'For the managed configuration, add a second payload with preference domain `com.google.Chrome.extensions.EXTENSION_ID`:',
     scope: 'Scope: the computer groups that should receive the rollout.',
   },
   gpo: {
@@ -49,7 +55,8 @@ const en: MdmDoc = {
       'Group Policy Management → Computer Configuration → Policies → Administrative Templates → Google Chrome → Extensions',
       '**Configure the list of force-installed apps and extensions** → add `EXTENSION_ID;UPDATE_URL`',
     ],
-    configLead: 'Managed configuration (optional): Computer Configuration → Preferences → Windows Settings → Registry, create these values:',
+    configLead:
+      'Managed configuration (optional): Computer Configuration → Preferences → Windows Settings → Registry, create these values:',
   },
   manual: {
     title: 'Manual (development / test)',

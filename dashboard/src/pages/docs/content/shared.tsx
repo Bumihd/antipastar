@@ -1,10 +1,10 @@
-// Gemeinsame Helfer für die Doku-Inhalte.
+// Shared helpers for the documentation content.
 //
-// Jede Doku (user / mdm / api) hat einen Ordner mit einer Datei pro Sprache.
-// en.ts ist die Referenz; alle anderen Sprachen sind gegen denselben Typ
-// typisiert, fehlende Abschnitte brechen also den Typecheck.
-// Neue Sprache: <doku>/<code>.ts anlegen und in <doku>/index.ts eintragen.
-// Fehlt eine Sprache, fällt die Seite auf Englisch zurück.
+// Every documentation (user / mdm / api) has a folder with one file per language.
+// en.ts is the reference; all other languages are typed against the same type,
+// so a missing section breaks the type check.
+// New language: add <doc>/<code>.ts and register it in <doc>/index.ts.
+// If a language is missing, the page falls back to English.
 
 import { Fragment, type ReactNode } from 'react'
 import type { Lang } from '../../../lib/i18n'
@@ -16,9 +16,9 @@ export function pickDoc<T>(set: DocSet<T>, lang: Lang): T {
 }
 
 /**
- * Minimales Inline-Markup für Doku-Texte (kein HTML in den Sprachdateien):
+ * Minimal inline markup for documentation texts (no HTML in the language files):
  *   `code`   → <code>
- *   **fett** → <strong>
+ *   **bold** → <strong>
  */
 export function Rich({ text }: { text: string }) {
   const parts: ReactNode[] = []
@@ -29,13 +29,21 @@ export function Rich({ text }: { text: string }) {
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parts.push(<Fragment key={i++}>{text.slice(last, m.index)}</Fragment>)
     if (m[1] !== undefined) {
-      parts.push(<code key={i++} style={inlineCode}>{m[1]}</code>)
+      parts.push(
+        <code key={i++} style={inlineCode}>
+          {m[1]}
+        </code>,
+      )
     } else {
-      parts.push(<strong key={i++} style={{ fontWeight: 500, color: 'var(--text)' }}>{m[2]}</strong>)
+      parts.push(
+        <strong key={i++} style={{ fontWeight: 500, color: 'var(--text)' }}>
+          {m[2]}
+        </strong>,
+      )
     }
     last = re.lastIndex
   }
-  if (last < text.length) parts.push(<Fragment key={i++}>{text.slice(last)}</Fragment>)
+  if (last < text.length) parts.push(<Fragment key={i}>{text.slice(last)}</Fragment>)
   return <>{parts}</>
 }
 

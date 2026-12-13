@@ -74,5 +74,18 @@
   "data.rate_limited": "Too many requests for this token. Please try again later.",
   "data.events_forbidden": "Your role only has access to aggregated figures (/data/stats), not individual events.",
   "tokens.not_found": "Token not found.",
-  "tokens.limit": "At most {max} active tokens per user. Please revoke one first."
+  "tokens.limit": "At most {max} active tokens per user. Please revoke one first.",
+  "siem.not_found": "Integration not found.",
+  "siem.name_taken": "An integration with this name already exists.",
+  "siem.kind_immutable": "The type of an integration cannot be changed. Create a new integration instead.",
+  "siem.secret_unknown": "Unknown secret \"{field}\" for this integration type.",
+  "siem.secret_required": "The secret \"{field}\" is required.",
+  "siem.integrations_key_missing": "Secrets cannot be stored: INTEGRATIONS_KEY is not set on the server. Set it in the server configuration and restart the service.",
+  "siem.test_disabled": "The integration is disabled. Enable it to send a test event.",
+  "siem.tls_requires_transport": "TLS settings (CA or client certificate) require the transport \"tls\".",
+  "siem.endpoint_shape": "The endpoint must be https://<host> without a path.",
+  "siem.endpoint_cloud": "The endpoint must be an Azure Monitor ingestion host (*{suffix}).",
+  "siem.client_key_encrypted": "The secret \"{field}\" is a password-protected private key. Password-protected keys are not supported: export the key without a password (PEM).",
+  "siem.client_key_invalid": "The secret \"{field}\" is not a PEM private key (-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----).",
+  "siem.private_key_in_config": "The field \"{field}\" contains a private key. Certificate fields are not secret and are shown to every reader: enter only the certificate here and the private key in its secret field."
 }

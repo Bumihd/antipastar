@@ -4,7 +4,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -34,9 +34,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(subject: str, expires_delta: timedelta | None = None) -> tuple[str, str]:
     """Return (token, jti). The jti is needed for revocation."""
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
-    )
+    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
     jti = secrets.token_hex(16)
     token = jwt.encode(
         {'sub': subject, 'exp': expire, 'jti': jti},
@@ -53,9 +51,6 @@ def decode_access_token(token: str) -> tuple[str | None, str | None]:
         return payload.get('sub'), payload.get('jti')
     except Exception:
         return None, None
-
-
-
 
 
 def hash_device_id(device_id: str) -> str:
@@ -102,6 +97,7 @@ def hash_api_key(key: str) -> str:
 # ciphertext is stored; it is decrypted only for itsec/infosec and every access
 # is audited. The key is derived from HMAC_SALT – which must stay stable anyway,
 # otherwise all device hashes change.
+
 
 def _identity_key() -> bytes:
     return hmac.new(settings.hmac_salt.encode(), b'pastegate-identity-v1', hashlib.sha256).digest()

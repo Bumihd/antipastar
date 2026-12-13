@@ -74,5 +74,18 @@
   "data.rate_limited": "Zu viele Anfragen für diesen Token. Bitte später erneut versuchen.",
   "data.events_forbidden": "Deine Rolle sieht nur aggregierte Kennzahlen (/data/stats), keine einzelnen Events.",
   "tokens.not_found": "Token nicht gefunden.",
-  "tokens.limit": "Maximal {max} aktive Tokens pro Benutzer. Bitte zuerst einen widerrufen."
+  "tokens.limit": "Maximal {max} aktive Tokens pro Benutzer. Bitte zuerst einen widerrufen.",
+  "siem.not_found": "Integration nicht gefunden.",
+  "siem.name_taken": "Eine Integration mit diesem Namen existiert bereits.",
+  "siem.kind_immutable": "Der Typ einer Integration kann nicht geändert werden. Lege stattdessen eine neue Integration an.",
+  "siem.secret_unknown": "Unbekanntes Geheimnis \"{field}\" für diesen Integrationstyp.",
+  "siem.secret_required": "Das Geheimnis \"{field}\" ist erforderlich.",
+  "siem.integrations_key_missing": "Geheimnisse können nicht gespeichert werden: INTEGRATIONS_KEY ist auf dem Server nicht gesetzt. Setze ihn in der Serverkonfiguration und starte den Dienst neu.",
+  "siem.test_disabled": "Die Integration ist deaktiviert. Aktiviere sie, um ein Test-Ereignis zu senden.",
+  "siem.tls_requires_transport": "TLS-Einstellungen (CA oder Client-Zertifikat) erfordern den Transport \"tls\".",
+  "siem.endpoint_shape": "Der Endpunkt muss https://<host> ohne Pfad sein.",
+  "siem.endpoint_cloud": "Der Endpunkt muss ein Azure-Monitor-Ingestion-Host sein (*{suffix}).",
+  "siem.client_key_encrypted": "Das Geheimnis \"{field}\" ist ein passwortgeschützter privater Schlüssel. Passwortgeschützte Schlüssel werden nicht unterstützt: Exportiere den Schlüssel ohne Passwort (PEM).",
+  "siem.client_key_invalid": "Das Geheimnis \"{field}\" ist kein privater Schlüssel im PEM-Format (-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----).",
+  "siem.private_key_in_config": "Das Feld \"{field}\" enthält einen privaten Schlüssel. Zertifikatsfelder sind nicht geheim und für alle Leser sichtbar: Trage hier nur das Zertifikat ein und den privaten Schlüssel in seinem Geheimnis-Feld."
 }

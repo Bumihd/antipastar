@@ -9,13 +9,15 @@ and the checks CI runs on every change.
 extension/   Chrome/Edge MV3 extension (local detection)
 backend/     FastAPI + PostgreSQL (auth, event ingest, stats, extension builder)
 dashboard/   React + Vite + TypeScript admin/reporting UI
-docs/        DESIGN.md (UI spec)
+scripts/     Release package build, rule-name sync for the dashboard, CI install tests
 install.sh / uninstall.sh   Distro-agnostic installer / uninstaller
 ```
 
 ## Local development
 
 ### Backend
+Python 3.13 (CI and the container image use it; the native installer uses the system
+Python from 3.11 on and otherwise installs a pinned Python 3.13 with uv).
 ```bash
 cd backend
 python -m venv ../venv && source ../venv/bin/activate
@@ -25,6 +27,8 @@ uvicorn app.main:app --reload
 ```
 
 ### Dashboard
+Node.js 26 (CI and the release build; Vite needs 22.12 or newer). Servers installed from
+a release package need no Node.js: the package contains the build in `backend/static`.
 ```bash
 cd dashboard
 npm install
@@ -50,6 +54,34 @@ cd dashboard && npx tsc --noEmit && npm run build
 
 # extension detection tests
 node extension/tests/detect.test.js
+
+# lint and formatting (ruff for the backend, ESLint/Prettier from the repository root)
+cd backend && ruff check . && ruff format --check .
+npm ci && npm run lint && npm run format:check   # `npm run format` / `ruff format .` fix the style
+```
+
+Dashboard smoke test: every role opens its pages against a real backend (Playwright).
+It needs an empty throwaway database whose name ends in `_test`:
+
+```bash
+cd dashboard/tests/smoke && npm ci && npx playwright install chromium
+DATABASE_URL=postgresql:///pastegate_test SECRET_KEY=… HMAC_SALT=… ./run.sh
+```
+
+Install and upgrade test: CI runs `install.sh` on fresh GitHub runners: native on
+Ubuntu 22.04 (Python 3.10, so the installer provides Python 3.13) and 24.04, Docker and
+Podman on 24.04. `upgrade` installs the previous release with test data and updates it
+from the release package of the change; `fresh` installs the package directly. Node.js
+is removed first in both cases. The script removes Node.js and installs into
+`/opt/pastegate`, so it refuses to run outside CI or a container unless you set
+`PASTEGATE_THROWAWAY_HOST=yes` on a disposable machine. For native runs,
+`PASTEGATE_EXPECT_UV=yes` (or `no`) also checks whether the installer had to provide
+Python with uv. Run it as root:
+
+```bash
+scripts/build-release.sh HEAD /tmp
+sudo PASTEGATE_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/pastegate-HEAD.zip   # or podman, docker
+sudo PASTEGATE_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/pastegate-HEAD.zip --fresh
 ```
 
 ## Conventions

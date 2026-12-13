@@ -74,5 +74,18 @@
   "data.rate_limited": "Demasiadas solicitudes para este token. Inténtalo de nuevo más tarde.",
   "data.events_forbidden": "Tu rol solo tiene acceso a cifras agregadas (/data/stats), no a eventos individuales.",
   "tokens.not_found": "Token no encontrado.",
-  "tokens.limit": "Máximo {max} tokens activos por usuario. Revoca uno primero."
+  "tokens.limit": "Máximo {max} tokens activos por usuario. Revoca uno primero.",
+  "siem.not_found": "Integración no encontrada.",
+  "siem.name_taken": "Ya existe una integración con este nombre.",
+  "siem.kind_immutable": "El tipo de una integración no se puede cambiar. Cree una nueva integración en su lugar.",
+  "siem.secret_unknown": "Secreto «{field}» desconocido para este tipo de integración.",
+  "siem.secret_required": "El secreto «{field}» es obligatorio.",
+  "siem.integrations_key_missing": "No se pueden guardar secretos: INTEGRATIONS_KEY no está definida en el servidor. Defínala en la configuración del servidor y reinicie el servicio.",
+  "siem.test_disabled": "La integración está desactivada. Actívela para enviar un evento de prueba.",
+  "siem.tls_requires_transport": "Los ajustes TLS (CA o certificado de cliente) requieren el transporte «tls».",
+  "siem.endpoint_shape": "El endpoint debe ser https://<host> sin ruta.",
+  "siem.endpoint_cloud": "El endpoint debe ser un host de ingesta de Azure Monitor (*{suffix}).",
+  "siem.client_key_encrypted": "El secreto \"{field}\" es una clave privada protegida con contraseña. Las claves protegidas con contraseña no son compatibles: exporte la clave sin contraseña (PEM).",
+  "siem.client_key_invalid": "El secreto \"{field}\" no es una clave privada PEM (-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----).",
+  "siem.private_key_in_config": "El campo \"{field}\" contiene una clave privada. Los campos de certificado no son secretos y los ve cualquier lector: introduzca aquí solo el certificado y la clave privada en su campo secreto."
 }

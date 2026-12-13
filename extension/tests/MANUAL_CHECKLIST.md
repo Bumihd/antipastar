@@ -51,19 +51,20 @@ reachable server (`config.js` from "Build Extension" or MDM).
 ## Language (org language from the dashboard)
 
 Resolution: `/config` `default_lang` > MDM `lang` > `config.js` `lang` > `en`.
-In the popup, the user can only choose between the org language and English. Check status at any time via
+The language is chosen on the options page only (the popup has no switcher); with an org language
+the user can only choose between it and English. Check status at any time via
 `await pgDiagnose()` (`config.lang`, `org_lang`, `org_lang_server`, `lang_override`).
 
 - [ ] Set dashboard language to French, rebuild/reinstall the extension: popup texts in French,
-      switcher shows "Français" (active) and "English".
+      the options page language list shows "Français" (selected) and "English".
 - [ ] Overlay (paste the AWS test key): title, severity, rule name/description and buttons in French.
-- [ ] Switch popup to "English": popup immediately in English; next overlay in the open tab in English
+- [ ] Choose "English" on the options page: popup in English; next overlay in the open tab in English
       (without reload).
 - [ ] Change dashboard language to Spanish, run `await syncConfig()` in the SW (or wait 60 min):
-      popup shows "Español" / "English"; a previously chosen "English" stays active.
+      the options page shows "Español" / "English"; a previously chosen "English" stays active.
 - [ ] With override "Français", change the dashboard language to Spanish: extension switches to Spanish
       (the old override is ignored).
-- [ ] Dashboard language English: no language switcher in the popup, everything in English.
+- [ ] Dashboard language English: only English on the options page, everything in English.
 - [ ] Server unreachable / older server without `default_lang`: language from MDM or `config.js`.
 - [ ] Update from v1.5.3 with a previously chosen "EN" (config.js `de`): stays English.
 

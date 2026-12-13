@@ -57,8 +57,10 @@ def test_full_wizard(client, token_file, db):
     assert client.post('/api/v1/setup/create-admin', json={'token': TOKEN, **ADMIN}).status_code == 403
 
     # Login with 2FA works, the API key is valid
-    r = client.post('/api/v1/auth/login', json={'username': ADMIN['username'], 'password': ADMIN['password'],
-                                               'totp_code': pyotp.TOTP(secret).now()})
+    r = client.post(
+        '/api/v1/auth/login',
+        json={'username': ADMIN['username'], 'password': ADMIN['password'], 'totp_code': pyotp.TOTP(secret).now()},
+    )
     assert r.status_code == 200 and r.json()['access_token']
     assert client.get('/api/v1/health', headers={'X-API-Key': raw}).status_code == 200
 
@@ -70,6 +72,7 @@ def test_second_admin_blocked_even_if_token_remains(client, token_file):
 
 
 # ── Lock after completion (setup_state) ──────────────────────────
+
 
 def _run_wizard(client) -> None:
     assert client.post('/api/v1/setup/create-admin', json={'token': TOKEN, **ADMIN}).status_code == 201
@@ -150,6 +153,7 @@ def test_complete_fails_without_200_if_flag_cannot_be_stored(client, token_file,
 
     def broken_commit(self):
         raise SQLAlchemyError('simulated')
+
     monkeypatch.setattr(Session, 'commit', broken_commit)
     r = client.post('/api/v1/setup/complete', json={'token': TOKEN})
     monkeypatch.undo()
@@ -162,9 +166,12 @@ def test_complete_fails_without_200_if_flag_cannot_be_stored(client, token_file,
 
 # ── Rate limit ────────────────────────────────────────────────────
 
+
 def test_setup_rate_limit_counts_failed_token_checks(client, token_file):
-    codes = [client.post('/api/v1/setup/verify-token', json={'token': 'wrong'}).status_code
-             for _ in range(RATE_LIMIT_MAX + 1)]
+    codes = [
+        client.post('/api/v1/setup/verify-token', json={'token': 'wrong'}).status_code
+        for _ in range(RATE_LIMIT_MAX + 1)
+    ]
     assert codes[:RATE_LIMIT_MAX] == [401] * RATE_LIMIT_MAX
     assert codes[-1] == 429
     # Blocked for the correct token too – otherwise 429 vs. 200 reveals a hit
@@ -192,6 +199,7 @@ def test_setup_and_login_buckets_are_separate(client, token_file, make_user):
 
 # ── Migration 0010 backfill ───────────────────────────────────────
 
+
 def _run_migration_0010():
     path = os.path.join(os.path.dirname(__file__), '..', 'alembic', 'versions', '0010_setup_state.py')
     spec = importlib.util.spec_from_file_location('m0010', path)
@@ -218,6 +226,7 @@ def test_migration_leaves_fresh_install_open(make_user, db):
 
 # ── Abandoned wizard: first admin login locks setup (F3) ─────────
 
+
 def test_admin_login_locks_abandoned_wizard(client, token_file, db):
     assert client.post('/api/v1/setup/create-admin', json={'token': TOKEN, **ADMIN}).status_code == 201
     # Wizard abandoned here – no /complete. The admin logs in normally.
@@ -228,7 +237,7 @@ def test_admin_login_locks_abandoned_wizard(client, token_file, db):
     db.refresh(state)
     assert state.completed is True and state.completed_at is not None
     assert not os.path.exists(token_file)
-    with open(token_file, 'w') as f:      # even if the file came back
+    with open(token_file, 'w') as f:  # even if the file came back
         f.write(TOKEN)
     for path, extra in POST_CALLS:
         r = client.post(f'/api/v1/setup/{path}', json={'token': TOKEN, **extra})
@@ -260,17 +269,23 @@ def test_setup_cannot_replace_active_2fa(client, token_file, db):
 # uvicorn's ProxyHeadersMiddleware with the trust setting the installer writes
 # into FORWARDED_ALLOW_IPS. The TestClient connects as host 'testclient'.
 
+
 def _client_behind(trusted_hosts: str):
     from fastapi.testclient import TestClient
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
     from app.main import app
+
     return TestClient(ProxyHeadersMiddleware(app, trusted_hosts=trusted_hosts))
 
 
 def _spoofed_attempts(c) -> list[int]:
-    return [c.post('/api/v1/setup/verify-token', json={'token': 'wrong'},
-                   headers={'X-Forwarded-For': f'198.51.100.{i}'}).status_code
-            for i in range(RATE_LIMIT_MAX + 1)]
+    return [
+        c.post(
+            '/api/v1/setup/verify-token', json={'token': 'wrong'}, headers={'X-Forwarded-For': f'198.51.100.{i}'}
+        ).status_code
+        for i in range(RATE_LIMIT_MAX + 1)
+    ]
 
 
 def test_untrusted_peer_cannot_spoof_rate_limit_bucket(token_file):
@@ -283,13 +298,17 @@ def test_trusted_proxy_appended_address_decides_the_bucket(token_file):
     """Trusted proxy in front: only the address it added (rightmost) counts,
     whatever the client put in front of it."""
     with _client_behind('testclient') as c:
-        codes = [c.post('/api/v1/setup/verify-token', json={'token': 'wrong'},
-                        headers={'X-Forwarded-For': f'198.51.100.{i}, 203.0.113.7'}).status_code
-                 for i in range(RATE_LIMIT_MAX + 1)]
+        codes = [
+            c.post(
+                '/api/v1/setup/verify-token',
+                json={'token': 'wrong'},
+                headers={'X-Forwarded-For': f'198.51.100.{i}, 203.0.113.7'},
+            ).status_code
+            for i in range(RATE_LIMIT_MAX + 1)
+        ]
         assert codes[-1] == 429
         # another real client behind the same proxy has its own bucket
-        r = c.post('/api/v1/setup/verify-token', json={'token': 'wrong'},
-                   headers={'X-Forwarded-For': '203.0.113.8'})
+        r = c.post('/api/v1/setup/verify-token', json={'token': 'wrong'}, headers={'X-Forwarded-For': '203.0.113.8'})
         assert r.status_code == 401
 
 
@@ -304,6 +323,7 @@ def test_failed_setup_lock_does_not_block_admin_login(client, token_file, monkey
 
     def broken(db):
         raise SQLAlchemyError('simulated')
+
     monkeypatch.setattr(setup_api, '_mark_completed', broken)
     with caplog.at_level('WARNING', logger=setup_api.log.name):
         r = client.post('/api/v1/auth/login', json={'username': ADMIN['username'], 'password': ADMIN['password']})
@@ -315,6 +335,7 @@ def test_concurrent_admin_logins_do_not_collide():
     """Two logins lock setup at the same time, no setup_state row yet: the second
     insert waits for the first transaction and must not fail."""
     import threading
+
     from app.core.database import SessionLocal
 
     errors = []
@@ -326,11 +347,11 @@ def test_concurrent_admin_logins_do_not_collide():
             with SessionLocal() as s:
                 setup_api._mark_completed(s)
                 s.commit()
-        except Exception as exc:   # noqa: BLE001 – collected and asserted below
+        except Exception as exc:  # noqa: BLE001 – collected and asserted below
             errors.append(exc)
 
     with SessionLocal() as first:
-        setup_api._mark_completed(first)   # row inserted, not committed
+        setup_api._mark_completed(first)  # row inserted, not committed
         t = threading.Thread(target=second_login)
         t.start()
         t.join(timeout=1)

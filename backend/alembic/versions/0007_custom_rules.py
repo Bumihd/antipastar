@@ -8,16 +8,18 @@ Custom detection rules defined in the dashboard (keywords, prefix tokens,
 patterns, regex). The extension receives them via /config as pre-compiled JS
 regexes. The "severity" enum type already exists (event_findings).
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
+
 revision: str = '0007_custom_rules'
-down_revision: Union[str, None] = '0006_app_settings'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = '0006_app_settings'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -33,8 +35,9 @@ def upgrade() -> None:
         sa.Column('is_active', sa.Boolean(), nullable=False, server_default='true'),
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column('created_by', postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey('users.id', ondelete='SET NULL'), nullable=True),
+        sa.Column(
+            'created_by', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id', ondelete='SET NULL'), nullable=True
+        ),
         if_not_exists=True,
     )
 

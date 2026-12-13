@@ -4,11 +4,18 @@
 
 export function QrCode({ src, label }: { src: string; label: string }) {
   return (
-    <div style={{
-      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12,
-      padding: 20, background: 'var(--bg-elevated)', borderRadius: 'var(--radius-lg)',
-      border: '1px solid var(--border)',
-    }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 12,
+        padding: 20,
+        background: 'var(--bg-elevated)',
+        borderRadius: 'var(--radius-lg)',
+        border: '1px solid var(--border)',
+      }}
+    >
       <img
         src={src}
         alt={label}

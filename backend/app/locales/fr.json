@@ -74,5 +74,18 @@
   "data.rate_limited": "Trop de requêtes pour ce jeton. Veuillez réessayer plus tard.",
   "data.events_forbidden": "Votre rôle n'a accès qu'aux chiffres agrégés (/data/stats), pas aux événements individuels.",
   "tokens.not_found": "Jeton introuvable.",
-  "tokens.limit": "{max} jetons actifs maximum par utilisateur. Veuillez d'abord en révoquer un."
+  "tokens.limit": "{max} jetons actifs maximum par utilisateur. Veuillez d'abord en révoquer un.",
+  "siem.not_found": "Intégration introuvable.",
+  "siem.name_taken": "Une intégration portant ce nom existe déjà.",
+  "siem.kind_immutable": "Le type d'une intégration ne peut pas être modifié. Créez plutôt une nouvelle intégration.",
+  "siem.secret_unknown": "Secret « {field} » inconnu pour ce type d'intégration.",
+  "siem.secret_required": "Le secret « {field} » est obligatoire.",
+  "siem.integrations_key_missing": "Impossible d'enregistrer les secrets : INTEGRATIONS_KEY n'est pas défini sur le serveur. Définissez-le dans la configuration du serveur et redémarrez le service.",
+  "siem.test_disabled": "L'intégration est désactivée. Activez-la pour envoyer un événement de test.",
+  "siem.tls_requires_transport": "Les paramètres TLS (CA ou certificat client) exigent le transport « tls ».",
+  "siem.endpoint_shape": "Le point de terminaison doit être https://<hôte> sans chemin.",
+  "siem.endpoint_cloud": "Le point de terminaison doit être un hôte d'ingestion Azure Monitor (*{suffix}).",
+  "siem.client_key_encrypted": "Le secret « {field} » est une clé privée protégée par mot de passe. Les clés protégées par mot de passe ne sont pas prises en charge : exportez la clé sans mot de passe (PEM).",
+  "siem.client_key_invalid": "Le secret « {field} » n'est pas une clé privée PEM (-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----).",
+  "siem.private_key_in_config": "Le champ « {field} » contient une clé privée. Les champs de certificat ne sont pas secrets et sont visibles par tous les lecteurs : saisissez ici uniquement le certificat, et la clé privée dans son champ secret."
 }

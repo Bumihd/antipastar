@@ -18,16 +18,18 @@ On every other database this migration does nothing, exactly as before:
 The table definitions below are frozen: they describe the baseline and must not
 follow later model changes – those belong in new migrations.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
+
 revision: str = '0001_baseline'
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 UUID = postgresql.UUID(as_uuid=True)
 TS = sa.DateTime(timezone=True)

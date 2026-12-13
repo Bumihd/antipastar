@@ -4,10 +4,9 @@
 import json
 import logging
 import sys
-import time
 import uuid
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # ContextVar for request IDs — isolated per async task
 request_id_var: ContextVar[str | None] = ContextVar('request_id', default=None)
@@ -24,19 +23,39 @@ class JsonFormatter(logging.Formatter):
       request_id - correlation ID (if set)
       ... further extras from record.__dict__
     """
+
     RESERVED_KEYS = {
-        'name', 'msg', 'args', 'levelname', 'levelno', 'pathname', 'filename',
-        'module', 'exc_info', 'exc_text', 'stack_info', 'lineno', 'funcName',
-        'created', 'msecs', 'relativeCreated', 'thread', 'threadName',
-        'processName', 'process', 'message', 'asctime', 'taskName',
+        'name',
+        'msg',
+        'args',
+        'levelname',
+        'levelno',
+        'pathname',
+        'filename',
+        'module',
+        'exc_info',
+        'exc_text',
+        'stack_info',
+        'lineno',
+        'funcName',
+        'created',
+        'msecs',
+        'relativeCreated',
+        'thread',
+        'threadName',
+        'processName',
+        'process',
+        'message',
+        'asctime',
+        'taskName',
     }
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            'ts':     datetime.now(timezone.utc).isoformat(),
-            'level':  record.levelname,
+            'ts': datetime.now(UTC).isoformat(),
+            'level': record.levelname,
             'logger': record.name,
-            'msg':    record.getMessage(),
+            'msg': record.getMessage(),
         }
 
         rid = request_id_var.get()

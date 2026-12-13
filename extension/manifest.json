@@ -1,22 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Pastegate",
-  "version": "0.1.1",
-  "version_name": "0.1.1-alpha.1",
-  "description": "Warns you before you paste passwords, API keys or personal data into a website.",
+  "version": "0.2.0",
+  "version_name": "0.2.0-alpha.1",
+  "description": "Warns before you paste passwords, API keys or personal data into a website. Runs locally, sends nothing by default.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "permissions": [
-    "clipboardRead",
     "storage",
-    "activeTab",
-    "scripting",
-    "alarms",
-    "identity",
-    "identity.email"
+    "alarms"
   ],
   "host_permissions": [
     "http://*/*",
@@ -39,11 +34,14 @@
         "locales/fr.js",
         "locales/es.js",
         "i18n.js",
-        "editor-detect.js",
         "custom-rules.js",
+        "prefs.js",
         "content.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "action": {
@@ -54,16 +52,12 @@
       "128": "icons/icon128.png"
     }
   },
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "i18n.js",
-        "locales/*.js",
-        "config.js"
-      ],
-      "matches": [
-        "<all_urls>"
-      ]
-    }
-  ]
+  "optional_permissions": [
+    "identity",
+    "identity.email"
+  ],
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  }
 }

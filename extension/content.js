@@ -10,7 +10,6 @@
 // ═══════════════════════════════════════════════════════
 
 const RULES = [
-
   // ── AWS ──────────────────────────────────────────────
   {
     id: 'aws_access_key',
@@ -46,7 +45,8 @@ const RULES = [
     id: 'github_token',
     name: 'GitHub Token',
     severity: 'critical',
-    pattern: /\b(ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|ghu_[A-Za-z0-9]{36}|ghs_[A-Za-z0-9]{36}|ghr_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b/,
+    pattern:
+      /\b(ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|ghu_[A-Za-z0-9]{36}|ghs_[A-Za-z0-9]{36}|ghr_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\b/,
     description: 'GitHub Personal Access Token',
   },
   {
@@ -99,7 +99,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[A-Za-z0-9]{40}\b/,
     description: 'Cohere API Key (potential)',
-    extraCheck: (text) => /cohere/i.test(text),
+    extraCheck: text => /cohere/i.test(text),
   },
 
   // ── Google ────────────────────────────────────────────
@@ -146,7 +146,7 @@ const RULES = [
     severity: 'critical',
     pattern: /[A-Za-z0-9+/]{86}==/,
     description: 'Azure Storage Account Key',
-    validator: (m) => m[0].length === 88,
+    validator: m => m[0].length === 88,
   },
   {
     id: 'azure_connection_string',
@@ -160,7 +160,8 @@ const RULES = [
     name: 'Azure SAS Token',
     severity: 'critical',
     // sv= and sig= in the same query, in any order
-    pattern: /\bsv=\d{4}-\d{2}-\d{2}(?:&[A-Za-z]{2,6}=[^&\s"'<>]*)*?&sig=[A-Za-z0-9%+/]{30,}|[?&]sig=[A-Za-z0-9%+/]{30,}(?:&[A-Za-z]{2,6}=[^&\s"'<>]*)*?&sv=\d{4}-\d{2}-\d{2}/,
+    pattern:
+      /\bsv=\d{4}-\d{2}-\d{2}(?:&[A-Za-z]{2,6}=[^&\s"'<>]*)*?&sig=[A-Za-z0-9%+/]{30,}|[?&]sig=[A-Za-z0-9%+/]{30,}(?:&[A-Za-z]{2,6}=[^&\s"'<>]*)*?&sv=\d{4}-\d{2}-\d{2}/,
     description: 'Azure Shared Access Signature (sv + sig)',
   },
   {
@@ -174,7 +175,8 @@ const RULES = [
     id: 'teams_webhook',
     name: 'Microsoft Teams Webhook',
     severity: 'high',
-    pattern: /https:\/\/[a-z0-9]+\.webhook\.office\.com\/webhookb2\/[A-Za-z0-9\-@]+\/IncomingWebhook\/[A-Za-z0-9]+\/[A-Za-z0-9\-]+/,
+    pattern:
+      /https:\/\/[a-z0-9]+\.webhook\.office\.com\/webhookb2\/[A-Za-z0-9\-@]+\/IncomingWebhook\/[A-Za-z0-9]+\/[A-Za-z0-9\-]+/,
     description: 'Microsoft Teams Incoming Webhook URL',
   },
 
@@ -364,7 +366,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/,
     description: 'Heroku API Key (UUID format)',
-    extraCheck: (text) => /heroku/i.test(text),
+    extraCheck: text => /heroku/i.test(text),
   },
   {
     id: 'terraform_token',
@@ -393,7 +395,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\bsb_secret_[A-Za-z0-9_\-]{20,}|\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}/,
     description: 'Supabase secret key or service_role JWT (bypasses row-level security)',
-    validator: (m) => m[0].startsWith('sb_secret_') || jwtHasServiceRole(m[0]),
+    validator: m => m[0].startsWith('sb_secret_') || jwtHasServiceRole(m[0]),
   },
 
   // ── SaaS / Dev-Tools ──────────────────────────────────
@@ -430,7 +432,8 @@ const RULES = [
     id: 'db_connection',
     name: 'Database connection',
     severity: 'critical',
-    pattern: /\b(mysql|postgres|postgresql|mongodb(?:\+srv)?|rediss?|mssql|oracle|jdbc|mariadb|cockroachdb):\/\/[^@\s]+:[^@\s]+@[^\s]+/i,
+    pattern:
+      /\b(mysql|postgres|postgresql|mongodb(?:\+srv)?|rediss?|mssql|oracle|jdbc|mariadb|cockroachdb):\/\/[^@\s]+:[^@\s]+@[^\s]+/i,
     description: 'Database connection string with credentials',
   },
   {
@@ -446,7 +449,7 @@ const RULES = [
     severity: 'critical',
     pattern: /^(client|dev\s+tun|proto\s+(tcp|udp))/im,
     description: 'OpenVPN configuration file',
-    extraCheck: (text) => /-----BEGIN (CERTIFICATE|PRIVATE KEY)-----/.test(text),
+    extraCheck: text => /-----BEGIN (CERTIFICATE|PRIVATE KEY)-----/.test(text),
   },
   {
     id: 'kubeconfig',
@@ -454,7 +457,7 @@ const RULES = [
     severity: 'critical',
     pattern: /apiVersion:\s*v1/,
     description: 'Kubernetes kubeconfig with cluster credentials',
-    extraCheck: (text) => /kind:\s*Config/.test(text) && /clusters:/.test(text),
+    extraCheck: text => /kind:\s*Config/.test(text) && /clusters:/.test(text),
   },
   {
     id: 'docker_config',
@@ -462,7 +465,7 @@ const RULES = [
     severity: 'high',
     pattern: /"auths"\s*:\s*\{/,
     description: 'Docker registry authentication data',
-    extraCheck: (text) => /"auth"\s*:\s*"[A-Za-z0-9+/=]{20,}"/.test(text),
+    extraCheck: text => /"auth"\s*:\s*"[A-Za-z0-9+/=]{20,}"/.test(text),
   },
   {
     id: 'ansible_vault',
@@ -514,7 +517,7 @@ const RULES = [
     severity: 'critical',
     pattern: /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/,
     description: 'Apple Push Notification Service Private Key',
-    extraCheck: (text) => /apns|apple|ios/i.test(text),
+    extraCheck: text => /apns|apple|ios/i.test(text),
   },
 
   // ── .env & Config Files ───────────────────────────────
@@ -540,7 +543,8 @@ const RULES = [
     id: 'secret_in_text',
     name: 'Secret in text',
     severity: 'high',
-    pattern: /(?:api[_\-]?key|access[_\-]?key|access[_\-]?token|auth[_\-]?token)\s*[=:]\s*["']?([A-Za-z0-9\-_\.]{16,})["']?/i,
+    pattern:
+      /(?:api[_\-]?key|access[_\-]?key|access[_\-]?token|auth[_\-]?token)\s*[=:]\s*["']?([A-Za-z0-9\-_\.]{16,})["']?/i,
     description: 'API key/token directly in text',
   },
   {
@@ -548,9 +552,10 @@ const RULES = [
     name: 'Secret variable',
     severity: 'high',
     // Lengths are bounded, otherwise quadratic backtracking on long uppercase lines
-    pattern: /^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]{0,40}(?:TOKEN|SECRET|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]{0,20}[ \t]*=[ \t]*["']?([^\s"'#]{12,})/m,
+    pattern:
+      /^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]{0,40}(?:TOKEN|SECRET|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Z0-9_]{0,20}[ \t]*=[ \t]*["']?([^\s"'#]{12,})/m,
     description: 'Environment variable (SECRET/PASSWORD/TOKEN) with a real value',
-    validator: (m) => isNonTrivialSecret(m[1]),
+    validator: m => isNonTrivialSecret(m[1]),
   },
 
   // ── Financial Data ─────────────────────────────────────
@@ -558,7 +563,8 @@ const RULES = [
     id: 'credit_card',
     name: 'Credit card number',
     severity: 'critical',
-    pattern: /\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|3(?:0[0-5]|[68][0-9])[0-9]{11}|6(?:011|5[0-9]{2})[0-9]{12})\b/,
+    pattern:
+      /\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|3(?:0[0-5]|[68][0-9])[0-9]{11}|6(?:011|5[0-9]{2})[0-9]{12})\b/,
     description: 'Credit card number (Visa/MC/Amex/Discover)',
     validator: luhnCheck,
   },
@@ -576,7 +582,7 @@ const RULES = [
     severity: 'medium',
     pattern: /\b[A-Z]{2}[0-9]{2}[A-Z0-9]{6,30}\b/,
     description: 'SEPA Mandate Reference',
-    extraCheck: (text) => /sepa|mandat|lastschrift/i.test(text),
+    extraCheck: text => /sepa|mandat|lastschrift/i.test(text),
   },
 
   // ── German PII ─────────────────────────────────────────
@@ -586,7 +592,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\b[LMNPRTVWXY][0-9A-Z]{8}[0-9]\b/,
     description: 'German Personalausweis number',
-    extraCheck: (text) => /(?:personalausweis|ausweis|perso|dokument)/i.test(text),
+    extraCheck: text => /(?:personalausweis|ausweis|perso|dokument)/i.test(text),
     validator: validateIcaoCheckDigit,
   },
   {
@@ -595,7 +601,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\b[CFGHJKLMNPRTVWXYZ][0-9A-Z]{8}[0-9]\b/,
     description: 'German passport',
-    extraCheck: (text) => /(?:reisepass|pass(?:nummer)?)/i.test(text),
+    extraCheck: text => /(?:reisepass|pass(?:nummer)?)/i.test(text),
     validator: validateIcaoCheckDigit,
   },
   {
@@ -612,7 +618,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\b\d{4}[0-3]\d[0-1]\d{3}\d{2}\b/,
     description: 'Austrian social security number',
-    extraCheck: (text) => /(?:svnr|sozialversicherung|österreich|austria)/i.test(text),
+    extraCheck: text => /(?:svnr|sozialversicherung|österreich|austria)/i.test(text),
   },
   {
     id: 'ch_ahv',
@@ -627,7 +633,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[1-9]\d{10}\b/,
     description: 'German tax identification number',
-    extraCheck: (text) => /(?:steuer|tin|steuer.?id|steuernummer)/i.test(text),
+    extraCheck: text => /(?:steuer|tin|steuer.?id|steuernummer)/i.test(text),
     validator: validateDeSteuerId,
   },
   {
@@ -636,7 +642,7 @@ const RULES = [
     severity: 'medium',
     pattern: /\bDE[0-9]{9}\b/,
     description: 'German VAT identification number',
-    validator: (m) => mod11_10(m[0].slice(2)),
+    validator: m => mod11_10(m[0].slice(2)),
   },
   {
     id: 'eu_vat_id',
@@ -652,7 +658,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[A-Z]\d{9}\b/,
     description: 'German health insurance number (KVNR)',
-    extraCheck: (text) => /(?:krankenkasse|versicherung|kvnr|kasse)/i.test(text),
+    extraCheck: text => /(?:krankenkasse|versicherung|kvnr|kasse)/i.test(text),
   },
   {
     id: 'de_phone',
@@ -699,7 +705,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[A-Z]{1,2}[0-9]{6,9}\b/,
     description: 'Possible passport number',
-    extraCheck: (text) => /(?:passport|reisepass|pass\s*no|passnummer)/i.test(text),
+    extraCheck: text => /(?:passport|reisepass|pass\s*no|passnummer)/i.test(text),
   },
 
   // ── CI/CD & Cloud Native ──────────────────────────────
@@ -709,7 +715,7 @@ const RULES = [
     severity: 'critical',
     pattern: /\b[A-Za-z0-9]{40}\b/,
     description: 'CircleCI API Token',
-    extraCheck: (text) => /circleci/i.test(text),
+    extraCheck: text => /circleci/i.test(text),
   },
   {
     id: 'travis_token',
@@ -717,7 +723,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[A-Za-z0-9]{22}\b/,
     description: 'Travis CI Token',
-    extraCheck: (text) => /travis/i.test(text),
+    extraCheck: text => /travis/i.test(text),
   },
   {
     id: 'github_actions_secret',
@@ -732,7 +738,7 @@ const RULES = [
     severity: 'high',
     pattern: /[A-Za-z0-9]{32,}/,
     description: 'Jenkins API Token',
-    extraCheck: (text) => /jenkins/i.test(text),
+    extraCheck: text => /jenkins/i.test(text),
   },
 
   // ── Monitoring & Analytics ────────────────────────────
@@ -742,7 +748,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[a-f0-9]{32}\b/,
     description: 'Datadog API Key',
-    extraCheck: (text) => /datadog/i.test(text),
+    extraCheck: text => /datadog/i.test(text),
   },
   {
     id: 'sentry_dsn',
@@ -757,7 +763,7 @@ const RULES = [
     severity: 'high',
     pattern: /\b[A-Za-z0-9]{40}\b/,
     description: 'New Relic License Key',
-    extraCheck: (text) => /new.?relic/i.test(text),
+    extraCheck: text => /new.?relic/i.test(text),
   },
 
   // ── High-Entropy Detection ────────────────────────────
@@ -767,7 +773,7 @@ const RULES = [
     severity: 'medium',
     pattern: /\b[0-9a-f]{40,}\b/i,
     description: 'Possible secret/token (high-entropy hex string)',
-    validator: (m) => shannonEntropy(m[0]) > 3.5,
+    validator: m => shannonEntropy(m[0]) > 3.5,
   },
   {
     id: 'high_entropy_b64',
@@ -775,7 +781,7 @@ const RULES = [
     severity: 'medium',
     pattern: /[A-Za-z0-9+/]{40,}={0,2}/,
     description: 'Possible secret (high-entropy Base64 string)',
-    validator: (m) => shannonEntropy(m[0]) > 4.5 && m[0].length >= 40,
+    validator: m => shannonEntropy(m[0]) > 4.5 && m[0].length >= 40,
   },
   {
     id: 'private_key_material',
@@ -783,20 +789,23 @@ const RULES = [
     severity: 'high',
     pattern: /[A-Za-z0-9+/]{64,}={0,2}/,
     description: 'High-entropy string — possible cryptographic key',
-    validator: (m) => shannonEntropy(m[0]) > 5.0,
-    extraCheck: (text) => !/<[^>]+>/.test(text), // No HTML
+    validator: m => shannonEntropy(m[0]) > 5.0,
+    extraCheck: text => !/<[^>]+>/.test(text), // No HTML
   },
 ];
-
 
 // ── Validator Functions ───────────────────────────────────────────
 
 function luhnCheck(match) {
   const num = match[0].replace(/\D/g, '');
-  let sum = 0, alternate = false;
+  let sum = 0,
+    alternate = false;
   for (let i = num.length - 1; i >= 0; i--) {
     let n = parseInt(num[i], 10);
-    if (alternate) { n *= 2; if (n > 9) n -= 9; }
+    if (alternate) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
     sum += n;
     alternate = !alternate;
   }
@@ -807,10 +816,13 @@ function validateIBAN(match) {
   const iban = match[0].replace(/\s/g, '').toUpperCase();
   if (iban.length < 15 || iban.length > 34) return false;
   const rearranged = iban.slice(4) + iban.slice(0, 4);
-  const numeric = rearranged.split('').map(c => {
-    const code = c.charCodeAt(0);
-    return code >= 65 ? (code - 55).toString() : c;
-  }).join('');
+  const numeric = rearranged
+    .split('')
+    .map(c => {
+      const code = c.charCodeAt(0);
+      return code >= 65 ? (code - 55).toString() : c;
+    })
+    .join('');
   let remainder = 0;
   for (let i = 0; i < numeric.length; i++) {
     remainder = (remainder * 10 + parseInt(numeric[i], 10)) % 97;
@@ -846,7 +858,7 @@ function validateDeSteuerId(match) {
   if (!/^[1-9]\d{10}$/.test(d)) return false;
   const counts = {};
   for (const c of d.slice(0, 10)) counts[c] = (counts[c] || 0) + 1;
-  const multi = Object.values(counts).filter((n) => n > 1);
+  const multi = Object.values(counts).filter(n => n > 1);
   if (multi.length !== 1 || multi[0] > 3) return false;
   if (multi[0] === 3 && /(\d)\1\1/.test(d.slice(0, 10))) return false;
   return mod11_10(d);
@@ -858,13 +870,17 @@ function validateDeRvnr(match) {
   const v = match[0].replace(/\s/g, '');
   const m = /^(\d{2})(\d{2})(\d{2})(\d{2})([A-Z])(\d{2})(\d)$/.exec(v);
   if (!m) return false;
-  const day = +m[2], month = +m[3];
+  const day = +m[2],
+    month = +m[3];
   if (day < 1 || day > 31 || month < 1 || month > 12) return false;
   const letter = String(m[5].charCodeAt(0) - 64).padStart(2, '0');
   const digits = (m[1] + m[2] + m[3] + m[4] + letter + m[6]).split('').map(Number);
   const weights = [2, 1, 2, 5, 7, 1, 2, 1, 2, 1, 2, 1];
   let sum = 0;
-  digits.forEach((n, i) => { const p = n * weights[i]; sum += Math.floor(p / 10) + (p % 10); });
+  digits.forEach((n, i) => {
+    const p = n * weights[i];
+    sum += Math.floor(p / 10) + (p % 10);
+  });
   return sum % 10 === +m[7];
 }
 
@@ -942,7 +958,7 @@ function validateFrNir(match) {
 function validateEsDniNie(match) {
   const v = match[0].replace(/-/g, '');
   const letters = 'TRWAGMYFPDXBNJZSQVHLCKE';
-  const num = v.slice(0, -1).replace(/^[XYZ]/, (c) => 'XYZ'.indexOf(c));
+  const num = v.slice(0, -1).replace(/^[XYZ]/, c => 'XYZ'.indexOf(c));
   return letters[+num % 23] === v[v.length - 1];
 }
 
@@ -950,10 +966,12 @@ function validateEsDniNie(match) {
 function jwtHasServiceRole(token) {
   let b64 = (token.split('.')[1] || '').replace(/-/g, '+').replace(/_/g, '/');
   while (b64.length % 4) b64 += '=';
-  let json = '';
+  let json;
   try {
     json = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
-  } catch { return false; }
+  } catch {
+    return false;
+  }
   return /"role"\s*:\s*"service_role"/.test(json);
 }
 
@@ -961,10 +979,10 @@ function jwtHasServiceRole(token) {
 function isNonTrivialSecret(value) {
   if (!value) return false;
   if (/^(?:\$|<|%|\{\{)/.test(value)) return false;
-  if (/change.?me|example|placeholder|your[_\-]|dummy|redacted|xxxx|\*\*\*|^(?:true|false|null|none)$/i.test(value)) return false;
+  if (/change.?me|example|placeholder|your[_\-]|dummy|redacted|xxxx|\*\*\*|^(?:true|false|null|none)$/i.test(value))
+    return false;
   return shannonEntropy(value) >= 3;
 }
-
 
 // ── Main Scan Function ────────────────────────────────────────────
 
@@ -983,27 +1001,28 @@ function setCustomRules(list) {
 }
 
 // findRuleMatch() (custom-rules.js): first valid match, including validator,
-// match limit and protection against empty matches.
-function scanText(text, customRules = CUSTOM_RULES) {
+// match limit and protection against empty matches. builtin=false scans only
+// the organisation rules (protection paused in the popup, see builtinRulesActive).
+function scanText(text, customRules = CUSTOM_RULES, { builtin = true } = {}) {
   if (!text || text.trim().length < 8) return [];
   if (text.length > MAX_SCAN_LEN) text = text.slice(0, MAX_SCAN_LEN);
   const findings = [];
 
-  for (const rule of RULES.concat(customRules || [])) {
+  for (const rule of (builtin ? RULES : []).concat(customRules || [])) {
     try {
       if (rule.extraCheck && !rule.extraCheck(text)) continue;
       const match = findRuleMatch(rule, text);
       if (!match) continue;
       const f = {
-        id:          rule.id,
-        name:        rule.name,
-        severity:    rule.severity,
+        id: rule.id,
+        name: rule.name,
+        severity: rule.severity,
         description: rule.description,
-        match:       redact(match[0]),
+        match: redact(match[0]),
       };
       if (rule.custom) f.custom = true;
       findings.push(f);
-    } catch(e) {
+    } catch {
       // Ignore rule errors
     }
   }
@@ -1016,21 +1035,10 @@ function redact(value) {
   return value.slice(0, 4) + '****' + value.slice(-4);
 }
 
-// HTML escaping for values inserted into the overlay innerHTML.
-// f.match contains (redacted) fragments of the pasted text – escape defensively
-// so no markup from pasted content is interpreted inside the overlay.
-function escHtml(value) {
-  return String(value == null ? '' : value)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
 
 function sortFindings(findings) {
-  return findings.sort((a, b) =>
-    (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9)
-  );
+  return findings.sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9));
 }
 
 // Node tests (tests/detect.test.js) load the detector part via require().
@@ -1048,336 +1056,534 @@ if (typeof module !== 'undefined' && module.exports) {
   // Outside the browser (Node tests) only expose the detector
   if (typeof document === 'undefined') return;
 
-  let activeWarning = null;
-  let pendingPasteEvent = null;
-  let pendingTarget = null;
-  let pendingFindings = [];
-  let ignoredDomains = new Set();
-  const currentDomain = location.hostname;
-
   const ext = typeof browser !== 'undefined' ? browser : chrome;
+  // Domain for domain rules and reporting. about:blank, srcdoc and blob:
+  // frames have no hostname of their own; they inherit the origin of the page
+  // that created them, so a rule for that page must apply there too.
+  // Opaque origins (sandboxed frames, data:) run content the embedding page
+  // does not necessarily control: their host comes from ancestorOrigins
+  // (Chromium) and is used only for restrictive rules, never for 'allow'.
+  // If nothing is known the host stays empty: no rule matches and the
+  // default (scan + warn) applies.
+  function effectiveHost() {
+    if (location.hostname) return { host: location.hostname, trusted: true };
+    try {
+      if (location.origin && location.origin !== 'null') {
+        const host = new URL(location.origin).hostname;
+        if (host) return { host, trusted: true };
+      }
+    } catch {
+      /* not a URL */
+    }
+    try {
+      const ancestors = location.ancestorOrigins ? Array.from(location.ancestorOrigins) : [];
+      for (const origin of ancestors) {
+        if (!origin || origin === 'null') continue;
+        const host = new URL(origin).hostname;
+        if (host) return { host, trusted: false };
+      }
+    } catch {
+      /* not available */
+    }
+    return { host: '', trusted: false };
+  }
+  const { host: currentDomain, trusted: currentDomainTrusted } = effectiveHost();
+  // Extension pages (the onboarding test field) only demonstrate the warning:
+  // no history, no statistics, no event.
+  const DEMO = location.protocol === 'chrome-extension:';
+
+  // ── State ──────────────────────────────────────────────────────
+  // enabled:     user toggle (storage.sync); off pauses only the built-in rules
+  // policy:      effective policy computed by background.js (storage.local pg_policy)
+  //              { mode: 'standalone'|'paired'|'managed', enforce, allow_bypass, org_rules_known }
+  // domainRules: [{ pattern, mode }] from policy and/or server
+  // prefs:       the user's own settings (prefs.js, storage.sync)
+  let enabled = true;
+  const POLICY_DEFAULT = { mode: 'standalone', enforce: false, allow_bypass: true };
+  let policy = { ...POLICY_DEFAULT };
+  let domainRules = [];
+  let prefs = defaultPrefs();
+  // storage.sync (prefs) and storage.local (policy, domain rules) load in separate
+  // callbacks. Until the organisation's values are known, local settings must not
+  // apply: a local exception could otherwise beat a domain rule not yet loaded.
+  // They are known once background.js has written pg_policy (it writes the domain
+  // and custom rules in the same call) and, connected to a server, has fetched the
+  // server's rules at least once (org_rules_known). Right after install that can
+  // happen after this page has loaded: then storage.onChanged brings them.
+  let orgLoaded = false;
+
+  // Pending incident while the overlay is open
+  let activeWarning = null; // { host, findings, text, target, range, action, decided }
 
   // Becomes true when the extension was reinstalled/reloaded while this page is still alive.
-  // The content script can then no longer talk to the (new) service worker.
   let _extensionInvalidated = false;
+
+  initI18n();
+
+  ext.storage.sync.get({ enabled: true, [PG_PREFS_KEY]: null }, d => {
+    enabled = d.enabled !== false;
+    prefs = normalizePrefs(d[PG_PREFS_KEY]);
+  });
+  ext.storage.local.get(['domain_rules', 'custom_rules', 'pg_policy'], d => {
+    if (Array.isArray(d.domain_rules)) domainRules = d.domain_rules;
+    setCustomRules(d.custom_rules);
+    if (d.pg_policy && typeof d.pg_policy === 'object') {
+      policy = { ...POLICY_DEFAULT, ...d.pg_policy };
+      orgLoaded = true;
+    }
+  });
+  ext.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && changes.enabled) enabled = changes.enabled.newValue !== false;
+    if (area === 'sync' && changes[PG_PREFS_KEY]) prefs = normalizePrefs(changes[PG_PREFS_KEY].newValue);
+    if (area !== 'local') return;
+    if (changes.domain_rules)
+      domainRules = Array.isArray(changes.domain_rules.newValue) ? changes.domain_rules.newValue : [];
+    if (changes.custom_rules) setCustomRules(changes.custom_rules.newValue);
+    const newPolicy = changes.pg_policy && changes.pg_policy.newValue;
+    if (newPolicy && typeof newPolicy === 'object') {
+      policy = { ...POLICY_DEFAULT, ...newPolicy };
+      orgLoaded = true;
+    }
+  });
 
   function isExtensionAlive() {
     if (_extensionInvalidated) return false;
     try {
       // chrome.runtime.id is undefined once the context has been invalidated
-      if (!ext.runtime || !ext.runtime.id) {
-        _extensionInvalidated = true;
-        showReloadHint();
-        return false;
-      }
+      if (!ext.runtime || !ext.runtime.id) throw new Error('invalidated');
       return true;
     } catch {
       _extensionInvalidated = true;
-      showReloadHint();
+      showToast(t('reload_hint'), '#f59e0b', 8000);
       return false;
     }
   }
 
-  // One-time hint that the page needs to be reloaded
-  let _reloadHintShown = false;
-  function showReloadHint() {
-    if (_reloadHintShown) return;
-    _reloadHintShown = true;
-    try {
-      const hint = document.createElement('div');
-      hint.style.cssText = `
-        position: fixed; top: 24px; right: 24px;
-        background: #1a1a1a; color: #f59e0b;
-        border: 1px solid #f59e0b66; border-radius: 8px;
-        padding: 14px 18px; font: 13px/1.4 system-ui, -apple-system, sans-serif;
-        z-index: 2147483647; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-        max-width: 360px;
-      `;
-      hint.innerHTML = `
-        <div style="font-weight:600;margin-bottom:4px;">Pastegate</div>
-        <div style="color:#cbd5e1;font-size:12px;">${escHtml(t('reload_hint'))}</div>
-      `;
-      document.body.appendChild(hint);
-      setTimeout(() => hint.remove(), 8000);
-    } catch { /* page not in a state where we can modify the DOM */ }
-  }
-  let domainRules = [];
-
-  // Initialise i18n – keep the promise, await it before showWarning
-  initI18n(); // starts immediately, resolves quickly (normally <10ms)
-  // ignoredDomains is populated by the admin backend (phase 2).
-  // Users can no longer ignore domains themselves.
-  ext.storage.sync.get(['enabled'], (_data) => {});
-  ext.storage.local.get(['domain_rules', 'custom_rules'], (data) => {
-    if (Array.isArray(data.domain_rules)) domainRules = data.domain_rules;
-    setCustomRules(data.custom_rules);
-  });
-  // New config from the server takes effect without reloading the page
-  ext.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes.domain_rules) domainRules = Array.isArray(changes.domain_rules.newValue) ? changes.domain_rules.newValue : [];
-    if (changes.custom_rules) setCustomRules(changes.custom_rules.newValue);
-  });
-
   // ── Domain-Rule Matching ──────────────────────────────────────────
   function getDomainMode(hostname) {
+    const host = hostname.toLowerCase();
     for (const rule of domainRules) {
-      if (!rule.pattern || !rule.mode) continue;
-      const pattern = rule.pattern.toLowerCase().trim();
-      const host    = hostname.toLowerCase();
+      if (!rule || !rule.pattern || !rule.mode) continue;
+      const pattern = String(rule.pattern).toLowerCase().trim();
       if (pattern.startsWith('*.')) {
         const base = pattern.slice(2);
         if (host === base || host.endsWith('.' + base)) return rule.mode;
-      } else {
-        if (host === pattern) return rule.mode;
+      } else if (host === pattern) {
+        return rule.mode;
       }
     }
     return null;
   }
 
-    // ── Paste Event ────────────────────────────────────────
-
-  // Bypass flag: when the user clicked "Paste anyway", let the next paste
-  // event within 10 seconds through without scanning.
-  // Prevents the overlay from re-triggering on our own synthetic paste.
-  let bypassNextPaste = 0;  // unix-ms timestamp until which the bypass is active
-
-  document.addEventListener('paste', (e) => {
-    // Extension context invalidated (e.g. after an update)?
-    // Then let the paste through — the user should reload the page.
-    if (!isExtensionAlive()) return;
-
-    // If the bypass is active: let the paste through, clear the flag
-    if (bypassNextPaste > Date.now()) {
-      bypassNextPaste = 0;
-      return;
+  // ── Interception (paste + drop) ────────────────────────────────
+  // Clipboard fallback: the user pastes the released text with Ctrl+V. That
+  // paste passes once without a second warning; any other paste is scanned as
+  // usual and leaves the release in place. The window ends at a fixed time
+  // (until), also on a page that was frozen or in the back/forward cache; the
+  // timer only frees the text. Leaving the page ends it too.
+  const RELEASE_MS = 10000;
+  let released = null; // { text, until, timer }
+  const sameText = s => String(s).replace(/\r\n?/g, '\n');
+  function clearReleased() {
+    if (released) clearTimeout(released.timer);
+    released = null;
+  }
+  function releaseForPaste(text) {
+    clearReleased();
+    released = { text: sameText(text), until: Date.now() + RELEASE_MS, timer: setTimeout(clearReleased, RELEASE_MS) };
+  }
+  function takeReleased(text) {
+    if (!released) return false;
+    if (Date.now() > released.until) {
+      clearReleased();
+      return false;
     }
+    if (released.text !== sameText(text)) return false;
+    clearReleased();
+    return true;
+  }
+  window.addEventListener('pagehide', clearReleased);
 
-    const text = e.clipboardData?.getData('text/plain') || '';
+  // Real event target, also inside (open) shadow roots of web components.
+  function realTarget(e) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    return path[0] instanceof Element ? path[0] : e.target;
+  }
+
+  function intercept(e, text) {
+    if (!isExtensionAlive()) return;
     if (!text || text.trim().length < 8) return;
-    if (ignoredDomains.has(currentDomain)) return;
 
-    // allow mode: the admin has allowlisted this domain – no scan
-    if (getDomainMode(currentDomain) === 'allow') return;
+    let orgMode = getDomainMode(currentDomain);
+    if (orgMode === 'allow' && !currentDomainTrusted) orgMode = null;
+    // A local exception is like an allow rule: never inherited by an opaque frame
+    const orgKnown = orgLoaded && policy.org_rules_known !== false;
+    const decision = siteDecision({
+      orgMode,
+      policy,
+      prefs,
+      host: currentDomainTrusted ? currentDomain : '',
+      orgKnown,
+    });
+    if (!decision.scan) return;
+    // A local exception or the pause turn off only the built-in rules: organisation
+    // custom rules still apply (see siteDecision, builtinRulesActive)
+    const builtin = decision.builtin !== false && builtinRulesActive({ paused: !enabled, orgMode, policy, orgKnown });
 
-    const findings = sortFindings(scanText(text));
+    let findings = sortFindings(scanText(text, CUSTOM_RULES, { builtin }));
+    if (decision.applyPrefs) findings = filterFindings(findings, prefs);
     if (findings.length === 0) return;
 
     e.preventDefault();
     e.stopImmediatePropagation();
 
-    pendingPasteEvent = text;
-    pendingTarget = e.target;
-
-    ext.storage.sync.get({ enabled: true }, (data) => {
-      if (!data.enabled) { pasteText(pendingTarget, pendingPasteEvent); return; }
-      const domainMode = getDomainMode(currentDomain);
-      // Make sure i18n is ready before the overlay is rendered
-      initI18n().then(() => {
-        showWarning(findings, text, pendingTarget, domainMode);
-        updateStats(findings.length);
-        reportEvent(findings, domainMode === 'hard_block' ? 'blocked_hard' : 'blocked');
-      });
-    });
-  }, true);
-
-
-  // ── Warning UI ─────────────────────────────────────────
-
-  function showWarning(findings, text, target, mode) {
-    pendingFindings = findings;
-    const isHardBlock = mode === 'hard_block';
-    if (activeWarning) activeWarning.remove();
-
-    const severity = findings[0].severity;
-    const severityColor = { critical:'#ef4444', high:'#f59e0b', medium:'#3b82f6', low:'#22c55e' }[severity] || '#ef4444';
-    const severityLabel = t(`warn_severity_${severity}`) || t('warn_severity_critical');
-
-    const overlay = document.createElement('div');
-    overlay.id = '__pastegate_overlay__';
-    overlay.style.cssText = `
-      position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:2147483647;
-      display:flex;align-items:center;justify-content:center;
-      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-      backdrop-filter:blur(3px);animation:pg_fade_in 0.15s ease;
-    `;
-
-    // Organisation rules: name/description as delivered by the server (not translated)
-    const label = (f) => f.custom
-      ? { name: f.name, desc: f.description || '' }
-      : tRule(f.id, f.name, f.description);
-
-    const findingsHTML = findings.slice(0, 6).map(f => `
-      <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;
-        background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);
-        border-radius:8px;margin-bottom:6px;">
-        <div style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;
-          background:${getSeverityBg(f.severity)};color:${getSeverityColor(f.severity)};
-          white-space:nowrap;margin-top:1px;flex-shrink:0;">${t('sev_' + f.severity)}</div>
-        <div>
-          <div style="font-size:13px;font-weight:600;color:#f0f0f0;margin-bottom:2px;">${escHtml(label(f).name)}</div>
-          <div style="font-size:11px;color:#9ca3af;">${escHtml(label(f).desc)}</div>
-          <div style="font-size:11px;color:#6b7280;font-family:monospace;margin-top:3px;">${escHtml(f.match)}</div>
-        </div>
-      </div>`).join('');
-
-    const moreCount = findings.length > 6
-      ? `<div style="font-size:12px;color:#6b7280;text-align:center;margin-top:4px;">${t('warn_more', {n: findings.length - 6})}</div>` : '';
-
-    overlay.innerHTML = `
-      <style>
-        @keyframes pg_fade_in{from{opacity:0}to{opacity:1}}
-        @keyframes pg_slide_up{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
-        #__ps_block__:hover,#__ps_paste__:hover{filter:brightness(1.12)}
-      </style>
-      <div style="background:#0d1117;border:1px solid rgba(255,255,255,0.1);
-        border-top:3px solid ${severityColor};border-radius:14px;padding:24px;
-        width:500px;max-width:calc(100vw - 40px);max-height:calc(100vh - 80px);
-        overflow-y:auto;box-shadow:0 24px 64px rgba(0,0,0,0.6);
-        animation:pg_slide_up 0.2s ease;">
-
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
-          <svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;">
-            <rect width="24" height="24" rx="5.5" fill="#12181f" stroke="#2d3742" stroke-width="0.6"/>
-            <rect x="5.5" y="5" width="13" height="15.5" rx="2.3" fill="none" stroke="#e6edf3" stroke-width="1.9"/>
-            <rect x="9" y="3.3" width="6" height="3.4" rx="1.1" fill="#e6edf3"/>
-            <rect x="3" y="11" width="18" height="3.6" rx="1.8" fill="#22c55e"/>
-          </svg>
-          <div>
-            <div style="font-size:15px;font-weight:700;color:#f0f0f0;" data-i18n-overlay="warn_title">Pastegate</div>
-            <div style="font-size:12px;color:#6b7280;" data-i18n-overlay="warn_subtitle">${t("warn_subtitle")} — ${severityLabel}</div>
-          </div>
-        </div>
-
-        <div style="margin-bottom:16px;">${findingsHTML}${moreCount}</div>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="__ps_block__" style="flex:1;min-width:120px;padding:10px 16px;
-            background:#ef4444;color:#fff;border:none;border-radius:8px;
-            font-size:13px;font-weight:600;cursor:pointer;transition:filter 0.15s;">
-            ${t('btn_block')}</button>
-          ${isHardBlock ? '' : `
-          <button id="__ps_paste__" style="flex:1;min-width:120px;padding:10px 16px;
-            background:rgba(255,255,255,0.06);color:#e0e0e0;
-            border:1px solid rgba(255,255,255,0.12);border-radius:8px;
-            font-size:13px;font-weight:500;cursor:pointer;transition:filter 0.15s;">
-            ${t('btn_paste')}</button>`}
-        </div>
-        ${isHardBlock
-          ? `<div style="margin-top:10px;text-align:center;font-size:11px;color:#6b7280;">
-               ${t('hard_block_text')}
-             </div>`
-          : ''}
-      </div>`;
-
-    document.body.appendChild(overlay);
-    activeWarning = overlay;
-
-    // mousedown preventDefault on the overlay buttons: without it the click
-    // steals focus/selection from the original edit target before the
-    // subsequent insert runs — especially with contenteditable/framework editors
-    // the insert then fails. preventDefault keeps focus & selection.
-    const blockBtn = document.getElementById('__ps_block__');
-    blockBtn.addEventListener('mousedown', (e) => e.preventDefault());
-    blockBtn.addEventListener('click', closeWarning);
-
-    const pasteBtn  = document.getElementById('__ps_paste__');
-    if (pasteBtn) {
-      pasteBtn.addEventListener('mousedown', (e) => e.preventDefault());
-      pasteBtn.addEventListener('click', () => {
-        // closeWarning() resets the pending values – save them first
-        const target = pendingTarget;
-        const text   = pendingPasteEvent;
-        reportEvent(pendingFindings, 'allowed');
-        closeWarning();
-        pasteText(target, text);
-      });
+    const target = realTarget(e);
+    let range = null;
+    try {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) range = sel.getRangeAt(0).cloneRange();
+    } catch {
+      /* ignore */
     }
 
-    document.addEventListener('keydown', handleEsc);
+    const hard = decision.hard;
+    initI18n().then(() => showWarning({ findings, text, target, range, hard }));
   }
 
-  function handleEsc(e) { if (e.key === 'Escape') closeWarning(); }
+  // Only events from the user count: a page can dispatch its own paste or drop
+  // events (untrusted) to fake warnings, history entries and reports. Our own
+  // synthetic paste (insertViaSyntheticPaste) is untrusted too and passes unscanned.
+  document.addEventListener(
+    'paste',
+    e => {
+      if (!e.isTrusted) return;
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (takeReleased(text)) return;
+      intercept(e, text);
+    },
+    true,
+  );
 
-  function closeWarning() {
-    if (activeWarning) { activeWarning.remove(); activeWarning = null; }
-    document.removeEventListener('keydown', handleEsc);
-    pendingPasteEvent = null; pendingTarget = null;
+  // Text dragged into a field goes around the paste event – scan it too.
+  document.addEventListener(
+    'drop',
+    e => {
+      if (!e.isTrusted) return;
+      const dt = e.dataTransfer;
+      if (!dt || (dt.files && dt.files.length > 0)) return;
+      intercept(e, dt.getData('text/plain') || '');
+    },
+    true,
+  );
+
+  // ── Warning UI (closed shadow root) ───────────────────────────────
+  // The overlay lives in a closed shadow root: page CSS cannot break it and
+  // page scripts cannot query or click its buttons.
+
+  const SEV_COLOR = { critical: '#ef4444', high: '#f59e0b', medium: '#60a5fa', low: '#22c55e' };
+  const SEV_BG = {
+    critical: 'rgba(239,68,68,0.15)',
+    high: 'rgba(245,158,11,0.15)',
+    medium: 'rgba(59,130,246,0.15)',
+    low: 'rgba(34,197,94,0.15)',
+  };
+
+  const OVERLAY_CSS = `
+    :host { all: initial; }
+    .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 2147483647;
+      display: flex; align-items: center; justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      backdrop-filter: blur(3px); animation: fade .15s ease; }
+    .card { background: #0d1117; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+      padding: 24px; width: 500px; max-width: calc(100vw - 40px); max-height: calc(100vh - 80px);
+      overflow-y: auto; box-shadow: 0 24px 64px rgba(0,0,0,0.6); animation: up .2s ease; color: #f0f0f0; }
+    .head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .title { font-size: 15px; font-weight: 700; }
+    .sub { font-size: 12px; color: #6b7280; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .sub-sev { display: inline-flex; align-items: center; gap: 4px; }
+    .icon { flex-shrink: 0; display: block; }
+    .finding { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px; margin-bottom: 6px; }
+    .sev { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; white-space: nowrap; margin-top: 1px; flex-shrink: 0; }
+    .fname { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+    .fdesc { font-size: 11px; color: #9ca3af; }
+    .fmatch { font-size: 11px; color: #6b7280; font-family: monospace; margin-top: 3px; word-break: break-all; }
+    .more { font-size: 12px; color: #6b7280; text-align: center; margin-top: 4px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    button { flex: 1; min-width: 120px; padding: 10px 16px; border-radius: 8px; font: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      font-size: 13px; cursor: pointer; transition: filter .15s; }
+    button:hover { filter: brightness(1.12); }
+    button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+    .block { background: #ef4444; color: #fff; border: none; font-weight: 600; }
+    .paste { background: rgba(255,255,255,0.06); color: #e0e0e0; border: 1px solid rgba(255,255,255,0.12); font-weight: 500; }
+    .note { margin-top: 10px; text-align: center; font-size: 11px; color: #6b7280; }
+    @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+    @keyframes up { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+  `;
+
+  // Small inline icons (no emoji: they render differently on every system).
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICON_PATHS = {
+    // Shield
+    block: [['path', { d: 'M8 1.5 2.5 3.6v4.1c0 3.3 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.5 5.5-6.8V3.6z' }]],
+    // Warning triangle with exclamation mark
+    paste: [
+      ['path', { d: 'M8 1.8 1.2 13.6h13.6z' }],
+      ['path', { d: 'M8 6.3v3.4' }],
+      ['path', { d: 'M8 11.6v.1' }],
+    ],
+  };
+  function icon(name, size = 14) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('width', size);
+    svg.setAttribute('height', size);
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    for (const [tag, attrs] of ICON_PATHS[name]) {
+      const n = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      svg.appendChild(n);
+    }
+    return svg;
+  }
+  // Filled dot in the colour of a severity
+  function sevDot(color) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('width', 8);
+    svg.setAttribute('height', 8);
+    svg.setAttribute('viewBox', '0 0 8 8');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const c = document.createElementNS(SVG_NS, 'circle');
+    c.setAttribute('cx', 4);
+    c.setAttribute('cy', 4);
+    c.setAttribute('r', 4);
+    c.setAttribute('fill', color);
+    svg.appendChild(c);
+    return svg;
   }
 
-  // ════════════════════════════════════════════════════════════════
-  // pasteText - multi-editor strategy for maximum site compatibility
-  // ════════════════════════════════════════════════════════════════
-  // Order of attempts:
-  //   1. Native input/textarea via React-compatible value setter
-  //   2. Editor-specific insertion (Lexical, Slate, ProseMirror, CodeMirror, Monaco)
-  //   3. Generic contenteditable via Selection API
-  //   4. execCommand('insertText')
-  //   5. Synthetic ClipboardEvent with DataTransfer
-  //   6. Clipboard fallback with a hint to the user (Ctrl+V)
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
 
-  function pasteText(target, text) {
+  function showWarning({ findings, text, target, range, hard }) {
+    // A second paste while the overlay is open replaces the first incident
+    if (activeWarning) decide('blocked');
+
+    const severity = findings[0].severity;
+    const action = hard ? 'blocked_hard' : 'blocked';
+
+    const host = document.createElement('pastegate-overlay');
+    const root = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = OVERLAY_CSS;
+    root.appendChild(style);
+
+    const backdrop = el('div', 'backdrop');
+    const card = el('div', 'card');
+    card.setAttribute('role', 'alertdialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'pg-title');
+    card.setAttribute('aria-describedby', 'pg-sub');
+    card.style.borderTop = `3px solid ${SEV_COLOR[severity] || SEV_COLOR.critical}`;
+
+    const head = el('div', 'head');
+    head.innerHTML = `<svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0">
+      <rect width="24" height="24" rx="5.5" fill="#12181f" stroke="#2d3742" stroke-width="0.6"/>
+      <rect x="5.5" y="5" width="13" height="15.5" rx="2.3" fill="none" stroke="#e6edf3" stroke-width="1.9"/>
+      <rect x="9" y="3.3" width="6" height="3.4" rx="1.1" fill="#e6edf3"/>
+      <rect x="3" y="11" width="18" height="3.6" rx="1.8" fill="#22c55e"/></svg>`;
+    const headText = el('div');
+    const title = el('div', 'title', 'Pastegate');
+    title.id = 'pg-title';
+    const sub = el('div', 'sub', `${t('warn_subtitle')} —`);
+    const subSev = el('span', 'sub-sev');
+    subSev.append(
+      sevDot(SEV_COLOR[severity] || SEV_COLOR.critical),
+      t(`warn_severity_${severity}`) || t('warn_severity_critical'),
+    );
+    sub.appendChild(subSev);
+    sub.id = 'pg-sub';
+    headText.append(title, sub);
+    head.appendChild(headText);
+    card.appendChild(head);
+
+    // Organisation rules: name/description as delivered (not translated)
+    const label = f => (f.custom ? { name: f.name, desc: f.description || '' } : tRule(f.id, f.name, f.description));
+    for (const f of findings.slice(0, 6)) {
+      const row = el('div', 'finding');
+      const sev = el('div', 'sev', t('sev_' + f.severity));
+      sev.style.background = SEV_BG[f.severity] || SEV_BG.critical;
+      sev.style.color = SEV_COLOR[f.severity] || SEV_COLOR.critical;
+      const body = el('div');
+      const l = label(f);
+      body.append(el('div', 'fname', l.name), el('div', 'fdesc', l.desc), el('div', 'fmatch', f.match));
+      row.append(sev, body);
+      card.appendChild(row);
+    }
+    if (findings.length > 6) card.appendChild(el('div', 'more', t('warn_more', { n: findings.length - 6 })));
+
+    const actions = el('div', 'actions');
+    const blockBtn = el('button', 'block');
+    blockBtn.append(icon('block'), t('btn_block'));
+    blockBtn.type = 'button';
+    actions.appendChild(blockBtn);
+    let pasteBtn = null;
+    if (!hard) {
+      pasteBtn = el('button', 'paste');
+      pasteBtn.append(icon('paste'), t('btn_paste'));
+      pasteBtn.type = 'button';
+      actions.appendChild(pasteBtn);
+    }
+    card.appendChild(actions);
+    if (hard) card.appendChild(el('div', 'note', t('hard_block_text')));
+
+    backdrop.appendChild(card);
+    root.appendChild(backdrop);
+    document.documentElement.appendChild(host);
+
+    activeWarning = { host, findings, text, target, range, action, decided: false };
+
+    blockBtn.addEventListener('click', () => decide(action));
+    if (pasteBtn)
+      pasteBtn.addEventListener('click', () => {
+        const { target: tgt, text: txt, range: rng } = activeWarning || {};
+        decide('allowed');
+        pasteText(tgt, txt, rng);
+      });
+
+    // Keyboard: Esc blocks, Tab stays inside the dialog
+    const buttons = [blockBtn, pasteBtn].filter(Boolean);
+    root.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        decide(action);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const i = buttons.indexOf(root.activeElement);
+        const next = buttons[(i + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length];
+        next.focus();
+      }
+    });
+    blockBtn.focus();
+  }
+
+  // Closes the overlay and reports the incident exactly once.
+  function decide(action) {
+    const w = activeWarning;
+    if (!w || w.decided) return;
+    w.decided = true;
+    activeWarning = null;
+    try {
+      w.host.remove();
+    } catch {
+      /* ignore */
+    }
+    if (DEMO) return;
+    reportEvent(w.findings, action);
+    recordHistory(w.findings, action);
+  }
+
+  // Local history (options page, popup): time, host, rule IDs, action – no content.
+  // background.js counts the decision for the popup counters when it stores the entry.
+  function recordHistory(findings, action) {
+    try {
+      if (!isExtensionAlive()) return;
+      const entry = historyEntry({ ts: Date.now(), host: currentDomain, action, findings });
+      const r = ext.runtime.sendMessage({ type: 'HISTORY_ADD', entry });
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch {
+      // History errors must never block the paste flow
+    }
+  }
+
+  // Page is left with the overlay still open → counts as blocked
+  window.addEventListener('pagehide', () => {
+    if (activeWarning) decide(activeWarning.action);
+  });
+
+  // ════════════════════════════════════════════════════════════════
+  // pasteText – inserts the released text into the original field
+  // ════════════════════════════════════════════════════════════════
+  //   1. <input>/<textarea> via the native value setter (React/Vue compatible)
+  //   2. Rich editors / contenteditable: execCommand → synthetic paste, with success check
+  //   3. Fallback: write to clipboard + "press Ctrl+V" hint
+
+  function pasteText(target, text, range) {
     if (!text) return;
-
-    // IMPORTANT: do NOT set the bypass unconditionally here. Only the synthetic
-    // paste path (insertViaSyntheticPaste) and the clipboard fallback fire a
-    // 'paste' event that would consume the bypass. Native insert / beforeinput
-    // fires NO paste event → a blanket 10s bypass would wave through EVERY
-    // further paste for 10 seconds (= "stops detecting").
-    // So the bypass is now armed selectively, right before a synthetic
-    // paste (see armPasteBypass()).
-
-    if (!target) {
+    if (!target || !target.isConnected) {
       writeClipboardWithHint(text);
       return;
     }
 
-    // Focus the target — async via RAF so browser focus lands
-    try { target.focus(); } catch { /* ignore */ }
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      /* ignore */
+    }
 
     requestAnimationFrame(() => {
-      // ── Path 1: <input>/<textarea> – direct, reliable insertion via the
-      // value setter. Also covers Monaco (its input is a hidden textarea).
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
         if (insertIntoNativeInput(target, text)) return;
       }
-
-      // ── Path 2: rich editors (ProseMirror/claude.ai, Lexical, Slate, Quill,
-      // Draft.js) + generic contenteditable. Only VERIFIED methods
-      // (execCommand → synthetic paste) WITH success check. beforeinput is
-      // deliberately NOT used – it is a no-op on ProseMirror but falsely reports
-      // success (this was the cause of "Paste anyway does nothing").
+      restoreRange(range);
       if (insertIntoRichEditor(target, text)) return;
-
-      // ── Path 3: always-working fallback ──
-      // After blocking, the text is still in the clipboard anyway.
-      // Arm the bypass + show a "Ctrl+V" hint; the manual paste is let through.
       writeClipboardWithHint(text);
     });
   }
 
-  // Native value setter (React/Vue compatible) for input/textarea
-  function insertIntoNativeInput(target, text) {
+  // The overlay took focus; put the caret back where the user pasted.
+  function restoreRange(range) {
+    if (!range) return;
     try {
-      const proto  = target instanceof HTMLInputElement
-        ? window.HTMLInputElement.prototype
-        : window.HTMLTextAreaElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      const start  = target.selectionStart ?? target.value.length;
-      const end    = target.selectionEnd   ?? target.value.length;
-      const cur    = target.value ?? '';
-      const newVal = cur.slice(0, start) + text + cur.slice(end);
-      if (setter) setter.call(target, newVal);
-      else        target.value = newVal;
-      target.selectionStart = target.selectionEnd = start + text.length;
-      target.dispatchEvent(new Event('input',  { bubbles: true }));
-      target.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    } catch { return false; }
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {
+      /* ignore */
+    }
   }
 
-  // Find the editable root (nearest contenteditable ancestor) to reliably
-  // measure success by text length.
+  function insertIntoNativeInput(target, text) {
+    try {
+      const proto =
+        target instanceof HTMLInputElement ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      const start = target.selectionStart ?? target.value.length;
+      const end = target.selectionEnd ?? target.value.length;
+      const cur = target.value ?? '';
+      const newVal = cur.slice(0, start) + text + cur.slice(end);
+      if (setter) setter.call(target, newVal);
+      else target.value = newVal;
+      try {
+        target.selectionStart = target.selectionEnd = start + text.length;
+      } catch {
+        /* type=email etc. */
+      }
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function editableRoot(node) {
     let n = node;
     for (let i = 0; i < 8 && n; i++) {
@@ -1387,273 +1593,123 @@ if (typeof module !== 'undefined' && module.exports) {
     return node;
   }
 
-  // Inserts into rich editors / contenteditable – only with methods VERIFIED on
-  // real editors (ProseMirror) and with a success check: we measure the text
-  // length of the editable root before/after. If it does not grow, the attempt
-  // counts as failed and the caller falls back to the clipboard hint.
+  // Only methods verified on real editors (ProseMirror, Lexical, Slate, Quill,
+  // Draft.js, CodeMirror, Monaco), each with a success check on the text length.
   function insertIntoRichEditor(target, text) {
     const root = editableRoot(target);
     const sizeBefore = (root.textContent || '').length;
 
-    // 1) execCommand('insertText') – verified on ProseMirror, Quill, generic CE
-    try { document.execCommand('insertText', false, text); } catch { /* */ }
-    if ((root.textContent || '').length > sizeBefore) return true;
-
-    // 2) Synthetic paste event – verified on ProseMirror
-    try { insertViaSyntheticPaste(target, text); } catch { /* */ }
-    if ((root.textContent || '').length > sizeBefore) return true;
-
-    return false;
-  }
-
-  // detectEditorType() is defined in editor-detect.js (loaded BEFORE content.js,
-  // exposes the function globally). Single source of truth; the same function
-  // is used in the Node harness tests.
-
-  // Editor-specific insertion. Returns true if the insert succeeded.
-  function insertIntoEditor(editorType, target, text) {
-    switch (editorType) {
-      case 'lexical':
-      case 'slate':
-      case 'prosemirror':
-      case 'quill':
-      case 'draftjs':
-        // These editors respond most reliably to the native
-        // beforeinput/InputEvent with inputType='insertFromPaste'.
-        // They all have internal state machines that would ignore our selection inserts.
-        return insertViaBeforeInput(target, text)
-            || insertViaSyntheticPaste(target, text);
-
-      case 'codemirror':
-        // CodeMirror v6 responds to beforeinput, v5 to execCommand
-        return insertViaBeforeInput(target, text)
-            || insertViaExecCommand(target, text);
-
-      case 'monaco':
-        // Monaco ONLY responds to its internal API or beforeinput on the right element
-        // (target is normally .inputarea — a hidden textarea)
-        if (target instanceof HTMLTextAreaElement) {
-          return insertIntoNativeInput(target, text);
-        }
-        return insertViaBeforeInput(target, text);
-    }
-    return false;
-  }
-
-  // Tries to dispatch a native InputEvent of type 'insertFromPaste' / 'insertText'
-  function insertViaBeforeInput(target, text) {
     try {
-      // First prepare the clipboard DataTransfer object
-      const dt = new DataTransfer();
-      dt.setData('text/plain', text);
-
-      // beforeinput with inputType='insertFromPaste' — the "official" way on the modern web
-      const beforeEvt = new InputEvent('beforeinput', {
-        bubbles: true, cancelable: true,
-        inputType: 'insertFromPaste',
-        data: text,
-        dataTransfer: dt,
-      });
-      const ok = target.dispatchEvent(beforeEvt);
-      if (!ok) return true; // Editor handled it (preventDefault)
-
-      // If the editor did not consume beforeinput: send an explicit InputEvent
-      const inputEvt = new InputEvent('input', {
-        bubbles: true,
-        inputType: 'insertText',
-        data: text,
-      });
-      target.dispatchEvent(inputEvt);
-      return true;
-    } catch { return false; }
-  }
-
-  // Arms the bypass only briefly (1.5s) so the synthetic paste dispatched right
-  // after is let through by our own listener and NOT scanned again.
-  // Short window: does not block the user's next real paste.
-  function armPasteBypass(ms) {
-    bypassNextPaste = Date.now() + (ms || 1500);
-  }
-
-  // Synthetic ClipboardEvent (paste) with DataTransfer
-  function insertViaSyntheticPaste(target, text) {
-    try {
-      armPasteBypass();
-      const dt = new DataTransfer();
-      dt.setData('text/plain', text);
-      const evt = new ClipboardEvent('paste', {
-        bubbles: true, cancelable: true, clipboardData: dt,
-      });
-      // dispatchEvent returns false if the event was preventDefault'ed
-      // (= editor handled it = success)
-      const notHandled = target.dispatchEvent(evt);
-      return !notHandled;
-    } catch { return false; }
-  }
-
-  // execCommand fallback (deprecated but widely supported)
-  function insertViaExecCommand(target, text) {
-    try {
-      return document.execCommand('insertText', false, text);
-    } catch { return false; }
-  }
-
-  // Generic contenteditable via Selection API
-  function insertIntoContentEditable(target, text) {
-    // Selection API first
-    try {
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0) {
-        const range = sel.getRangeAt(0);
-        if (target.contains(range.commonAncestorContainer) || target === range.commonAncestorContainer) {
-          range.deleteContents();
-          const node = document.createTextNode(text);
-          range.insertNode(node);
-          range.setStartAfter(node);
-          range.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(range);
-          target.dispatchEvent(new InputEvent('input', {
-            bubbles: true, inputType: 'insertText', data: text,
-          }));
-          return true;
-        }
-      }
-    } catch { /* fallthrough */ }
-
-    // Then execCommand
-    if (insertViaExecCommand(target, text)) {
-      target.dispatchEvent(new InputEvent('input', {
-        bubbles: true, inputType: 'insertText', data: text,
-      }));
-      return true;
-    }
-
-    // Then synthetic paste
-    return insertViaSyntheticPaste(target, text);
-  }
-
-  // Writes the text to the system clipboard and shows the user a short hint to
-  // press Ctrl+V. The user then pastes MANUALLY → longer bypass window (10s)
-  // so their own Ctrl+V does not open the overlay again.
-  function writeClipboardWithHint(text) {
-    armPasteBypass(10000);
-    try {
-      navigator.clipboard.writeText(text).then(() => {
-        showPasteHint();
-      }).catch(() => {
-        // Clipboard API blocked — last resort: execCommand('copy') with a temporary textarea
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;left:-9999px;opacity:0;';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch { /* nothing */ }
-        ta.remove();
-        showPasteHint();
-      });
+      document.execCommand('insertText', false, text);
     } catch {
-      showPasteHint();
+      /* */
+    }
+    if ((root.textContent || '').length > sizeBefore) return true;
+
+    try {
+      insertViaSyntheticPaste(target, text);
+    } catch {
+      /* */
+    }
+    if ((root.textContent || '').length > sizeBefore) return true;
+
+    return false;
+  }
+
+  // The event is untrusted, so the paste listener lets it through unscanned;
+  // no bypass window is needed (it would let the user's next paste through).
+  // composed like a real paste: an editor inside a shadow root that listens on
+  // its host element would otherwise never see it.
+  function insertViaSyntheticPaste(target, text) {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    const evt = new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData: dt });
+    return !target.dispatchEvent(evt);
+  }
+
+  // The user pastes manually: their Ctrl+V of exactly this text is not warned again.
+  function writeClipboardWithHint(text) {
+    releaseForPaste(text);
+    const hint = () => {
+      const isMac = /Mac/i.test(navigator.platform);
+      const kbd = isMac ? '⌘ + V' : getI18nLang() === 'de' ? 'Strg + V' : 'Ctrl + V';
+      showToast(t('paste_hint').replace('{kbd}', kbd), '#00d4aa', 4000);
+    };
+    try {
+      navigator.clipboard
+        .writeText(text)
+        .then(hint)
+        .catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.cssText = 'position:fixed;left:-9999px;opacity:0;';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+          } catch {
+            /* nothing */
+          }
+          ta.remove();
+          hint();
+        });
+    } catch {
+      hint();
     }
   }
 
-  // Shows a 4-second hint telling the user to press Ctrl+V
-  function showPasteHint() {
-    const existing = document.getElementById('__ps_hint__');
-    if (existing) existing.remove();
-
-    const hint = document.createElement('div');
-    hint.id = '__ps_hint__';
-    hint.style.cssText = `
-      position: fixed; bottom: 24px; right: 24px;
-      background: #1a1a1a; color: #00d4aa;
-      border: 1px solid #00d4aa66; border-radius: 8px;
-      padding: 14px 18px; font: 13px/1.4 system-ui, -apple-system, sans-serif;
-      z-index: 2147483647; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-      max-width: 320px;
-    `;
-    const isMac = /Mac/i.test(navigator.platform);
-    const shortcut = isMac ? '⌘ + V' : (getI18nLang() === 'de' ? 'Strg + V' : 'Ctrl + V');
-    hint.innerHTML = `
-      <div style="font-weight:600;margin-bottom:4px;">Pastegate</div>
-      <div style="color:#cbd5e1;font-size:12px;">${t('paste_hint').replace('{kbd}', `<kbd style="background:#2a2a2a;padding:2px 6px;border-radius:3px;color:#00d4aa;font-size:11px;border:1px solid #444;">${shortcut}</kbd>`)}</div>
-    `;
-    document.body.appendChild(hint);
-    setTimeout(() => hint.remove(), 4000);
+  // Small notification in a closed shadow root
+  function showToast(message, color, ms) {
+    try {
+      const host = document.createElement('pastegate-toast');
+      const root = host.attachShadow({ mode: 'closed' });
+      const box = el('div');
+      box.setAttribute('role', 'status');
+      box.style.cssText = `position:fixed;bottom:24px;right:24px;background:#1a1a1a;color:${color};
+        border:1px solid ${color}66;border-radius:8px;padding:14px 18px;
+        font:13px/1.4 system-ui,-apple-system,sans-serif;z-index:2147483647;
+        box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:340px;`;
+      box.append(el('div', null, 'Pastegate'), el('div', null, message));
+      box.firstChild.style.cssText = 'font-weight:600;margin-bottom:4px;';
+      box.lastChild.style.cssText = 'color:#cbd5e1;font-size:12px;';
+      root.appendChild(box);
+      document.documentElement.appendChild(host);
+      setTimeout(() => host.remove(), ms);
+    } catch {
+      /* page not in a state where we can modify the DOM */
+    }
   }
 
-
-  function updateStats(count) {
-    ext.storage.sync.get({ totalBlocked: 0, todayBlocked: 0, lastDate: '' }, (data) => {
-      const today = new Date().toDateString();
-      ext.storage.sync.set({
-        totalBlocked: (data.totalBlocked || 0) + count,
-        todayBlocked: data.lastDate === today ? (data.todayBlocked || 0) + 1 : 1,
-        lastDate: today,
-      });
-    });
-  }
-
-  // ── API-Reporter ────────────────────────────────────────────────
-  // Sends an anonymised event to the background.js service worker,
-  // which queues it and sends it to the server in batches.
-  // What is sent:
-  //   - category + severity of the rule (no plaintext, no snippet)
-  //   - SHA-256 hash of the current URL (not the URL itself)
-  //   - hostname/domain in plaintext (host only, not the path) – for triage
-  //   - timestamp (UTC, rounded to the minute for k-anonymity)
-  //   - action: "blocked" or "allowed" (pasted anyway)
-  //   - rule_ids: array of triggered rule IDs
+  // ── Reporter ────────────────────────────────────────────────────
+  // One event per incident, sent to background.js. background.js decides
+  // whether anything leaves the device (standalone: nothing is sent).
+  //   - rule IDs + severities (never the pasted text)
+  //   - SHA-256 of the URL, hostname in clear text (no path)
+  //   - timestamp rounded to the minute
+  //   - event_id: random UUID, makes server ingest idempotent on retries
 
   async function reportEvent(findings, action) {
     try {
-      const urlHash = await sha256(location.href);
       const ts = new Date();
-      ts.setSeconds(0, 0); // Round to the minute
-
+      ts.setSeconds(0, 0);
       const payload = {
-        ts:        ts.toISOString(),
-        url_hash:  urlHash,
-        // Plaintext hostname (domain only, NOT the full path) for triage in the
-        // dashboard ("which app?"). The full URL stays anonymous as a hash.
-        host:      location.hostname,
+        event_id: crypto.randomUUID(),
+        ts: ts.toISOString(),
+        url_hash: await sha256(location.href),
+        host: currentDomain || null,
         action,
-        findings:  findings.map(f => ({
-          rule_id:  f.id,
-          severity: f.severity,
-        })),
+        findings: findings.map(f => ({ rule_id: f.id, severity: f.severity })),
       };
-
-      // Defensive: the extension context can be invalidated between the check and sendMessage
       if (!isExtensionAlive()) return;
-
-      try {
-        const sendResult = ext.runtime.sendMessage({ type: 'PASTE_EVENT', payload });
-        // In MV3 sendMessage returns a promise — errors must be caught
-        if (sendResult && typeof sendResult.catch === 'function') {
-          sendResult.catch((err) => {
-            // "Extension context invalidated" or "Could not establish connection"
-            if (String(err?.message || '').match(/context invalidated|Could not establish/i)) {
-              _extensionInvalidated = true;
-              showReloadHint();
-            }
-          });
-        }
-      } catch (err) {
-        if (String(err?.message || '').match(/context invalidated|Could not establish/i)) {
-          _extensionInvalidated = true;
-          showReloadHint();
-        }
+      const r = ext.runtime.sendMessage({ type: 'PASTE_EVENT', payload });
+      if (r && typeof r.catch === 'function') {
+        r.catch(err => {
+          if (/context invalidated|Could not establish/i.test(String(err?.message || ''))) {
+            _extensionInvalidated = true;
+            showToast(t('reload_hint'), '#f59e0b', 8000);
+          }
+        });
       }
-
-      // Trigger a flush immediately → events show up in the dashboard right away
-      setTimeout(() => {
-        if (!isExtensionAlive()) return;
-        try {
-          const r = ext.runtime.sendMessage({ type: 'FLUSH_NOW' });
-          if (r && typeof r.catch === 'function') r.catch(() => {});
-        } catch { /* nothing */ }
-      }, 500);
     } catch {
       // Reporter errors must never block the paste flow
     }
@@ -1661,14 +1717,8 @@ if (typeof module !== 'undefined' && module.exports) {
 
   async function sha256(str) {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return Array.from(new Uint8Array(buf))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
   }
-
-  function getSeverityBg(s) {
-    return { critical:'rgba(239,68,68,0.15)', high:'rgba(245,158,11,0.15)', medium:'rgba(59,130,246,0.15)', low:'rgba(34,197,94,0.15)' }[s] || 'rgba(239,68,68,0.15)';
-  }
-  function getSeverityColor(s) {
-    return { critical:'#ef4444', high:'#f59e0b', medium:'#60a5fa', low:'#22c55e' }[s] || '#ef4444';
-  }
-
 })();

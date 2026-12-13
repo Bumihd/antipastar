@@ -2,8 +2,11 @@
 
 import type { Lang } from './i18n'
 
-export function fmtDateTime(iso: string | null | undefined, lang: Lang,
-                            opts: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'short' }): string {
+export function fmtDateTime(
+  iso: string | null | undefined,
+  lang: Lang,
+  opts: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'short' },
+): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString(lang, opts)

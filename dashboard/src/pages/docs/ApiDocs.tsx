@@ -6,10 +6,10 @@ import { codeBlock, pickDoc, Rich } from './content/shared'
 
 // Color = meaning only: read neutral, write blue, delete red.
 const METHOD_COLOR: Record<Method, string> = {
-  GET:    'var(--text-muted)',
-  POST:   'var(--sev-medium)',
-  PUT:    'var(--sev-medium)',
-  PATCH:  'var(--sev-medium)',
+  GET: 'var(--text-muted)',
+  POST: 'var(--sev-medium)',
+  PUT: 'var(--sev-medium)',
+  PATCH: 'var(--sev-medium)',
   DELETE: 'var(--sev-critical)',
 }
 
@@ -28,10 +28,10 @@ export default function ApiDocs() {
   const toggle = (key: string) => setOpen(o => ({ ...o, [key]: !o[key] }))
 
   const authLabel: Record<Auth, string> = {
-    'public':  doc.ui.authPublic,
+    'public': doc.ui.authPublic,
     'api-key': doc.ui.authApiKey,
-    'jwt':     doc.ui.authJwt,
-    'token':   doc.ui.authToken,
+    'jwt': doc.ui.authJwt,
+    'token': doc.ui.authToken,
   }
 
   return (
@@ -41,8 +41,7 @@ export default function ApiDocs() {
         <h1 style={{ fontSize: 16, fontWeight: 500 }}>{t('apidoc_title')}</h1>
       </div>
       <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.6 }}>
-        {doc.ui.baseUrl}:{' '}
-        <code style={{ color: 'var(--text)', fontFamily: mono }}>https://pastegate.example.com</code>
+        {doc.ui.baseUrl}: <code style={{ color: 'var(--text)', fontFamily: mono }}>https://pastegate.example.com</code>
       </p>
       <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 16, lineHeight: 1.6 }}>
         <Rich text={doc.ui.languageNote} />
@@ -50,14 +49,24 @@ export default function ApiDocs() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         {[
-          { icon: Globe,    label: doc.ui.authPublic, desc: doc.ui.authPublicDesc },
+          { icon: Globe, label: doc.ui.authPublic, desc: doc.ui.authPublicDesc },
           { icon: KeyRound, label: doc.ui.authApiKey, desc: 'X-API-Key: pg_...' },
-          { icon: Lock,     label: doc.ui.authJwt,    desc: 'Authorization: Bearer eyJ...' },
-          { icon: KeyRound, label: doc.ui.authToken,  desc: 'Authorization: Bearer pgr_...' },
+          { icon: Lock, label: doc.ui.authJwt, desc: 'Authorization: Bearer eyJ...' },
+          { icon: KeyRound, label: doc.ui.authToken, desc: 'Authorization: Bearer pgr_...' },
         ].map(a => (
-          <div key={a.label} style={{ flex: '1 1 200px', padding: '10px 12px',
-            background: 'var(--bg-surface)', border: '1px solid var(--border)',
-            borderRadius: 'var(--radius)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div
+            key={a.label}
+            style={{
+              flex: '1 1 200px',
+              padding: '10px 12px',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
             <a.icon size={13} color="var(--text-muted)" />
             <div>
               <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text)' }}>{a.label}</div>
@@ -69,8 +78,7 @@ export default function ApiDocs() {
 
       {API_SECTIONS.map(section => (
         <div key={section.id} style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)',
-            marginBottom: 8, paddingLeft: 4 }}>
+          <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 8, paddingLeft: 4 }}>
             {doc.sections[section.id]}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -80,69 +88,115 @@ export default function ApiDocs() {
               const text = doc.endpoints[ep.id] as AnyEndpointText
               const color = METHOD_COLOR[ep.method]
               const roles = 'roles' in ep ? ep.roles : undefined
-              const body  = 'body'  in ep ? ep.body  : undefined
+              const body = 'body' in ep ? ep.body : undefined
               const query = 'query' in ep ? ep.query : undefined
               return (
-                <div key={key} style={{ background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)', borderRadius: 'var(--radius)',
-                  overflow: 'hidden' }}>
-                  <button onClick={() => toggle(key)} aria-expanded={isOpen} style={{
-                    width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '10px 14px', background: 'none', border: 'none',
-                    cursor: 'pointer', textAlign: 'left', color: 'var(--text)',
-                  }}>
-                    {isOpen
-                      ? <ChevronDown size={13} color="var(--text-muted)" />
-                      : <ChevronRight size={13} color="var(--text-muted)" />}
-                    <span style={{ fontSize: 11, fontWeight: 500, padding: '1px 7px',
-                      borderRadius: 4, fontFamily: mono, minWidth: 44, textAlign: 'center',
-                      color, background: `color-mix(in srgb, ${color} 14%, transparent)`,
-                      flexShrink: 0 }}>
+                <div
+                  key={key}
+                  style={{
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <button
+                    onClick={() => toggle(key)}
+                    aria-expanded={isOpen}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '10px 14px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    {isOpen ? (
+                      <ChevronDown size={13} color="var(--text-muted)" />
+                    ) : (
+                      <ChevronRight size={13} color="var(--text-muted)" />
+                    )}
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 500,
+                        padding: '1px 7px',
+                        borderRadius: 4,
+                        fontFamily: mono,
+                        minWidth: 44,
+                        textAlign: 'center',
+                        color,
+                        background: `color-mix(in srgb, ${color} 14%, transparent)`,
+                        flexShrink: 0,
+                      }}
+                    >
                       {ep.method}
                     </span>
-                    <code style={{ fontSize: 12, color: 'var(--text)', flex: 1, fontFamily: mono,
-                      overflowWrap: 'anywhere' }}>
+                    <code
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text)',
+                        flex: 1,
+                        fontFamily: mono,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
                       {ep.path}
                     </code>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)',
-                      padding: '1px 6px', borderRadius: 4,
-                      background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-                      flexShrink: 0 }}>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--text-muted)',
+                        padding: '1px 6px',
+                        borderRadius: 4,
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border)',
+                        flexShrink: 0,
+                      }}
+                    >
                       {authLabel[ep.auth]}
                     </span>
                   </button>
 
                   {isOpen && (
                     <div style={{ padding: '0 14px 14px', borderTop: '1px solid var(--border)' }}>
-                      <p style={{ fontSize: 12.5, color: 'var(--text-muted)',
-                        margin: '10px 0', lineHeight: 1.6 }}>
+                      <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '10px 0', lineHeight: 1.6 }}>
                         <Rich text={text.description} />
                       </p>
                       {roles && (
                         <div style={{ marginBottom: 10 }}>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {doc.ui.roles}:{' '}
-                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{doc.ui.roles}: </span>
                           {roles.map(r => (
-                            <span key={r} style={{ fontSize: 11, padding: '1px 6px',
-                              borderRadius: 4, marginRight: 4,
-                              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-                              color: 'var(--text)' }}>{r}</span>
+                            <span
+                              key={r}
+                              style={{
+                                fontSize: 11,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                marginRight: 4,
+                                background: 'var(--bg-elevated)',
+                                border: '1px solid var(--border)',
+                                color: 'var(--text)',
+                              }}
+                            >
+                              {r}
+                            </span>
                           ))}
                         </div>
                       )}
                       {query && text.query && (
                         <FieldList title={doc.ui.queryParams} fields={query} texts={text.query} />
                       )}
-                      {body && text.body && (
-                        <FieldList title={doc.ui.requestBody} fields={body} texts={text.body} />
-                      )}
+                      {body && text.body && <FieldList title={doc.ui.requestBody} fields={body} texts={text.body} />}
                       {ep.response && (
                         <div>
                           <div style={fieldTitle}>{doc.ui.response}</div>
-                          <pre style={{ ...codeBlock, margin: 0, whiteSpace: 'pre-wrap' }}>
-                            {ep.response}
-                          </pre>
+                          <pre style={{ ...codeBlock, margin: 0, whiteSpace: 'pre-wrap' }}>{ep.response}</pre>
                         </div>
                       )}
                     </div>
@@ -157,7 +211,11 @@ export default function ApiDocs() {
   )
 }
 
-function FieldList({ title, fields, texts }: {
+function FieldList({
+  title,
+  fields,
+  texts,
+}: {
   title: string
   fields: readonly string[]
   texts: Record<string, string>
@@ -165,8 +223,15 @@ function FieldList({ title, fields, texts }: {
   return (
     <div style={{ marginBottom: 10 }}>
       <div style={fieldTitle}>{title}</div>
-      <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-        borderRadius: 'var(--radius)', padding: '10px 12px', fontFamily: mono }}>
+      <div
+        style={{
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius)',
+          padding: '10px 12px',
+          fontFamily: mono,
+        }}
+      >
         {fields.map(f => (
           <div key={f} style={{ fontSize: 11.5, marginBottom: 3, lineHeight: 1.5 }}>
             <span style={{ color: 'var(--text)', fontWeight: 500 }}>{f}</span>
@@ -180,5 +245,8 @@ function FieldList({ title, fields, texts }: {
 }
 
 const fieldTitle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6,
+  fontSize: 11,
+  fontWeight: 500,
+  color: 'var(--text-muted)',
+  marginBottom: 6,
 }

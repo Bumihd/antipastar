@@ -1,7 +1,8 @@
 import type { MdmDoc } from './types'
 
 const es: MdmDoc = {
-  intro: 'Cómo desplegar la extensión Pastegate de forma centralizada con un sistema MDM. Los usuarios no tienen que configurar nada: todo se gestiona de forma centralizada.',
+  intro:
+    'Cómo desplegar la extensión Pastegate de forma centralizada con un sistema MDM. Los usuarios no tienen que configurar nada: todo se gestiona de forma centralizada.',
   step1: {
     title: 'Paso 1 – Generar el paquete de la extensión',
     lead: 'En el dashboard, en **Generar extensión**:',
@@ -11,7 +12,8 @@ const es: MdmDoc = {
       'Comprobar la URL del servidor: los dispositivos deben poder acceder a ella por HTTPS con un certificado válido',
       'Hacer clic en «Descargar paquete de la extensión»',
     ],
-    zipNote: 'El ZIP contiene la extensión con un `config.js` integrado. Cada generación crea una nueva clave de despliegue vinculada a la clave base seleccionada:',
+    zipNote:
+      'El ZIP contiene la extensión con un `config.js` integrado. Cada generación crea una nueva clave de despliegue vinculada a la clave base seleccionada:',
   },
   intune: {
     optionA: 'Opción A – Instalación forzada mediante el catálogo de configuración (recomendado)',
@@ -22,10 +24,13 @@ const es: MdmDoc = {
       'Agregar configuración: Google Chrome → Extensions → `Configure extension management settings`',
       'Introducir el siguiente JSON (sustituir `EXTENSION_ID`):',
     ],
-    webStoreNote: 'La URL de actualización anterior corresponde a Chrome Web Store. Para un paquete alojado internamente, use en su lugar la URL de su propio manifiesto de actualización (ver opción B).',
+    webStoreNote:
+      'La URL de actualización anterior corresponde a Chrome Web Store. Para un paquete alojado internamente, use en su lugar la URL de su propio manifiesto de actualización (ver opción B).',
     configTitle: 'Configuración administrada (opcional)',
-    configLead: 'Chrome lee la configuración administrada de las extensiones desde la clave de policy `3rdparty`. Distribuya estos valores del registro, por ejemplo con un script de PowerShell de Intune (Dispositivos → Scripts y correcciones):',
-    precedenceNote: 'Los valores integrados por el generador de extensiones (`config.js`) tienen prioridad. La configuración administrada solo completa los campos que el paquete no contiene, por lo que se necesita sobre todo para un paquete genérico sin clave integrada.',
+    configLead:
+      'Chrome lee la configuración administrada de las extensiones desde la clave de policy `3rdparty`. Distribuya estos valores del registro, por ejemplo con un script de PowerShell de Intune (Dispositivos → Scripts y correcciones):',
+    precedenceNote:
+      'Los valores integrados por el generador de extensiones (`config.js`) tienen prioridad. La configuración administrada solo completa los campos que el paquete no contiene, por lo que se necesita sobre todo para un paquete genérico sin clave integrada.',
     optionB: 'Opción B – Paquete alojado internamente (CRX)',
     optionBSteps: [
       'Descomprimir el paquete y empaquetarlo como CRX: `chrome://extensions` → Modo de desarrollador → Empaquetar extensión. Conserve el archivo .pem generado: determina el ID de la extensión.',
@@ -40,7 +45,8 @@ const es: MdmDoc = {
       'Application & Custom Settings → Upload · Preference domain: `com.google.Chrome`',
       'Property list para la instalación forzada:',
     ],
-    configLead: 'Para la configuración administrada, añada una segunda payload con el preference domain `com.google.Chrome.extensions.EXTENSION_ID`:',
+    configLead:
+      'Para la configuración administrada, añada una segunda payload con el preference domain `com.google.Chrome.extensions.EXTENSION_ID`:',
     scope: 'Scope: los grupos de equipos que deben recibir el despliegue.',
   },
   gpo: {
@@ -49,7 +55,8 @@ const es: MdmDoc = {
       'Administración de directivas de grupo → Configuración del equipo → Directivas → Plantillas administrativas → Google Chrome → Extensions',
       '**Configure the list of force-installed apps and extensions** → añadir `EXTENSION_ID;UPDATE_URL`',
     ],
-    configLead: 'Configuración administrada (opcional): Configuración del equipo → Preferencias → Configuración de Windows → Registro, crear estos valores:',
+    configLead:
+      'Configuración administrada (opcional): Configuración del equipo → Preferencias → Configuración de Windows → Registro, crear estos valores:',
   },
   manual: {
     title: 'Manual (desarrollo / pruebas)',

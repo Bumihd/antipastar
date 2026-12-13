@@ -1,0 +1,53 @@
+{
+  "@timestamp": "2026-12-11T09:43:00Z",
+  "schema_version": "1.0",
+  "ecs": {
+    "version": "8.11"
+  },
+  "event": {
+    "id": "b3e8d0f4-1c6a-4f59-8a27-5e9c4d2b7a10",
+    "kind": "alert",
+    "module": "pastegate",
+    "dataset": "pastegate.paste",
+    "category": [
+      "intrusion_detection"
+    ],
+    "type": [
+      "denied"
+    ],
+    "action": "blocked",
+    "created": "2026-12-11T09:43:05.104000Z",
+    "severity": 4
+  },
+  "rule": {
+    "id": "aws_access_key"
+  },
+  "url": {
+    "domain": "gist.github.com"
+  },
+  "observer": {
+    "vendor": "Pastegate",
+    "product": "Pastegate",
+    "version": "0.2.0",
+    "hostname": "pastegate.example.com"
+  },
+  "pastegate": {
+    "device_hash": "b5facd81c7ac2efc96d7bf09d33c7aff9e3bea9ebd236db28a074d55437f62cd",
+    "severity": "critical",
+    "findings": [
+      {
+        "rule_id": "custom_3f9a2c1e",
+        "severity": "high"
+      },
+      {
+        "rule_id": "aws_access_key",
+        "severity": "critical"
+      },
+      {
+        "rule_id": "aws_secret_key",
+        "severity": "critical"
+      }
+    ],
+    "url_hash": "b7dd251dbffebcfb3cdac7db60777827fc796440394e1ecd5de98714118677dc"
+  }
+}

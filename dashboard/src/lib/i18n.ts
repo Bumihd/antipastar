@@ -11,18 +11,17 @@ import es from '../locales/es'
 import type { Messages } from '../locales/en'
 
 export const LANGUAGES = [
-  { code: 'de', label: 'Deutsch',  messages: de },
-  { code: 'en', label: 'English',  messages: en },
+  { code: 'de', label: 'Deutsch', messages: de },
+  { code: 'en', label: 'English', messages: en },
   { code: 'fr', label: 'Français', messages: fr },
-  { code: 'es', label: 'Español',  messages: es },
+  { code: 'es', label: 'Español', messages: es },
 ] as const satisfies readonly { code: string; label: string; messages: Messages }[]
 
-export type Lang = typeof LANGUAGES[number]['code']
+export type Lang = (typeof LANGUAGES)[number]['code']
 
 export const FALLBACK_LANG: Lang = 'en'
 
-const CATALOG: Record<string, Record<string, string>> =
-  Object.fromEntries(LANGUAGES.map(l => [l.code, l.messages]))
+const CATALOG: Record<string, Record<string, string>> = Object.fromEntries(LANGUAGES.map(l => [l.code, l.messages]))
 
 export function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && value in CATALOG
@@ -47,7 +46,11 @@ export function getStoredLang(): Lang | null {
 }
 
 export function storeLang(lang: Lang) {
-  try { localStorage.setItem(STORAGE_KEY, lang) } catch { /* private mode */ }
+  try {
+    localStorage.setItem(STORAGE_KEY, lang)
+  } catch {
+    /* private mode */
+  }
 }
 
 export function browserLang(): Lang {

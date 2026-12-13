@@ -1,6 +1,6 @@
 # Pastegate
 
-> **Alpha version (0.1.1-alpha.1).** It works, but it is not finished.
+> **Alpha version (0.2.0-alpha.1).** It works, but it is not finished.
 > Things can still change before version 1.0. Make a backup before you update.
 
 Pastegate stops people from pasting secrets into websites by accident.
@@ -31,15 +31,23 @@ You can add your own rules in the dashboard.
 
 The check happens in the browser. **The pasted text is never sent anywhere.**
 
-The server only gets:
+Without a server (standalone, the default after installing the extension) nothing
+leaves the device: no events are stored or queued.
+
+When the extension is connected to a server, the server only gets, once per incident:
 
 - which rule matched (for example "AWS Access Key") and how serious it is
+- what happened (blocked, or pasted anyway)
 - the website (for example `chatgpt.com`)
 - a hash of the full URL (not the URL itself)
 - a random ID for the device (not the person's name)
+- a random ID for the event, so a retried upload is not counted twice
 
-You can link a device to a person. Only the security roles (itsec, infosec) can see that,
-and every time they look, it is written to the audit log.
+The person's name or email is sent only if your organization turns it on: in the
+browser policy with `user_identity` (a fixed value per device) or `report_identity: true`
+(the browser profile email), or with "Send the browser profile e-mail" when building the
+extension in the dashboard. The browser policy wins over the build. It is stored encrypted. Only the security roles (itsec,
+infosec) can see it, and every time they look, it is written to the audit log.
 
 ## Install the server
 
@@ -48,11 +56,19 @@ You need:
 - a Linux server with root access and internet access
 - a domain name or IP address that the users' computers can reach
 
+Download the release package from the
+[releases page](https://github.com/Bumihd/pastegate/releases). It contains the built
+dashboard, so the server needs no Node.js:
+
 ```bash
-git clone https://github.com/Bumihd/pastegate.git
+curl -LO https://github.com/Bumihd/pastegate/releases/download/v<version>/pastegate-v<version>.zip
+unzip pastegate-v<version>.zip
 cd pastegate
 sudo bash install.sh
 ```
+
+A git checkout works as well. The installer then builds the dashboard itself and needs
+Node.js 22.12 or newer (it installs Node.js 26 if none is found).
 
 The installer asks for your domain and how you want HTTPS:
 
@@ -64,6 +80,21 @@ The installer asks for your domain and how you want HTTPS:
   The installer also asks for the proxy's IP address, so the logs show the real user IPs.
 
 It uses Podman or Docker if available, otherwise it installs everything directly.
+
+**Python for the direct installation.** The backend needs Python 3.11 or newer:
+
+- If the system has one (`python3`, `python3.13`, `python3.12` or `python3.11`, with the
+  `venv` module), the installer uses it and downloads nothing.
+- Otherwise (for example Ubuntu 22.04 with Python 3.10) it downloads
+  [uv](https://docs.astral.sh/uv/) in a pinned version from its GitHub release, checks the
+  archive against the SHA-256 values in `install.sh` and stops on a mismatch. uv then
+  installs exactly the pinned Python (3.13.18) into `/opt/pastegate/python`; uv checks
+  that download against its built-in checksums.
+- Without access to github.com (offline or behind a strict proxy), install a newer
+  Python from the distribution first and run the installer again, for example on
+  Ubuntu 22.04: `sudo apt-get install python3.11 python3.11-venv`. The same applies to
+  `install.sh --update`. Alternatively use the container installation.
+
 The container installation was not tested in a real container for this release.
 For production, use the direct installation: `sudo bash install.sh --runtime native`.
 
@@ -92,6 +123,13 @@ sudo bash uninstall.sh --purge   # removes everything, including the database
    The dashboard has a step-by-step guide (**MDM guide**).
 
 Users do not have to set anything up.
+
+Users can still adjust the extension on its settings page (right-click the icon, then
+**Options**): turn the check off for a website for 1 hour or always, turn rule
+categories off, warn only from a severity on, and see the last 50 warnings (time,
+website, rules and decision – never the pasted text). These settings stay in the
+browser. With the browser policy `enforce: true` or `allow_bypass: false` they are
+locked, and a domain rule of your organisation always applies on its website.
 
 ## Roles
 
@@ -122,6 +160,7 @@ install.sh   installer
 ## More
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to run it locally and run the tests
+- [docs/siem/README.md](docs/siem/README.md): forward events to a SIEM (syslog for Wazuh and others, JSON Lines file, Microsoft Sentinel)
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
 - [SECURITY.md](SECURITY.md): how to report a security problem (please not as a public issue)
 

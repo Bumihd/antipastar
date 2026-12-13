@@ -1,32 +1,37 @@
 # app/main.py
 
 import asyncio
+import os as _os
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError, OperationalError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+import app.siem.transports  # noqa: F401  (registers the transports with the worker)
 from app import __version__
+from app.api import admin, auth, config, custom_rules, data, events, meta, setup, siem, sso
+from app.core import migrations, ratelimit, retention
 from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.core import migrations, ratelimit, retention
 from app.core.i18n import _, parse_accept_language, request_lang, translate
 from app.core.logging import configure_logging, new_request_id, request_id_var
-from app.api import admin, auth, config, custom_rules, data, events, meta, setup, sso
+from app.siem import worker as siem_worker
 
 settings = get_settings()
 
 # ── Login rate limit (per client IP, shared across all workers) ───
 RATE_LIMIT_WINDOW = 60
-RATE_LIMIT_MAX    = 10
+RATE_LIMIT_MAX = 10
 
 
 # ── Cleanup / data minimisation ───────────────────────────────────
 # At startup and every 6 h afterwards (see app/core/retention.py).
+
 
 def run_startup_cleanup() -> dict | None:
     with SessionLocal() as db:
@@ -42,10 +47,30 @@ async def _cleanup_loop(log) -> None:
             log.warning('Cleanup failed – will retry later.', extra={'event': 'cleanup_failed'})
 
 
+# ── SIEM delivery ─────────────────────────────────────────────────
+# Every uvicorn process runs one worker; SKIP LOCKED + leases keep them apart
+# (see app/siem/worker.py). Busy: next pass at once; idle: short pause.
+
+
+async def _siem_loop(log) -> None:
+    worker = siem_worker.Worker()
+    try:
+        while True:
+            try:
+                handled = await run_in_threadpool(worker.run_once)
+            except Exception:
+                log.warning('SIEM worker pass failed – retrying.', exc_info=True, extra={'event': 'siem_worker_failed'})
+                handled = 0
+            await asyncio.sleep(0 if handled else siem_worker.IDLE_SECONDS)
+    finally:
+        worker.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging(debug=settings.debug)
     import logging
+
     log = logging.getLogger('pastegate')
     log.info('startup', extra={'event': 'startup', 'version': app.version})
 
@@ -55,8 +80,10 @@ async def lifespan(app: FastAPI):
     try:
         current, head = migrations.current_revision(), migrations.head_revision()
         if current != head:
-            log.warning('Database schema is not at head – run "python -m app.cli migrate".',
-                        extra={'event': 'schema_outdated', 'current': current, 'head': head})
+            log.warning(
+                'Database schema is not at head – run "python -m app.cli migrate".',
+                extra={'event': 'schema_outdated', 'current': current, 'head': head},
+            )
     except SQLAlchemyError:
         log.warning('Schema revision could not be read.', extra={'event': 'schema_check_failed'})
     try:
@@ -64,8 +91,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         log.warning('Startup cleanup failed – ignored.', extra={'event': 'startup_cleanup_failed'})
     cleanup_task = asyncio.create_task(_cleanup_loop(log))
+    siem_task = asyncio.create_task(_siem_loop(log)) if settings.siem_worker_enabled else None
     yield
     cleanup_task.cancel()
+    if siem_task:
+        siem_task.cancel()
     log.info('shutdown', extra={'event': 'shutdown'})
 
 
@@ -95,6 +125,7 @@ app.add_middleware(
 # Language taken directly from the header: the generic 500 handler runs outside the
 # middleware chain, where request_lang has already been reset.
 
+
 def _req_lang(request: Request) -> str:
     return parse_accept_language(request.headers.get('accept-language'))
 
@@ -106,12 +137,14 @@ async def db_operational_error(request: Request, exc: OperationalError):
         content={'detail': translate('errors.db_unavailable', _req_lang(request))},
     )
 
+
 @app.exception_handler(SQLAlchemyError)
 async def db_error(request: Request, exc: SQLAlchemyError):
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={'detail': translate('errors.db_internal', _req_lang(request))},
     )
+
 
 @app.exception_handler(Exception)
 async def generic_error(request: Request, exc: Exception):
@@ -122,7 +155,9 @@ async def generic_error(request: Request, exc: Exception):
         content={'detail': translate('errors.internal', _req_lang(request))},
     )
 
+
 # ── Request ID middleware ─────────────────────────────────────────
+
 
 @app.middleware('http')
 async def request_id_middleware(request: Request, call_next):
@@ -131,7 +166,9 @@ async def request_id_middleware(request: Request, call_next):
     rid = request.headers.get('X-Request-ID') or new_request_id()
     token = request_id_var.set(rid)
     try:
-        import time, logging
+        import logging
+        import time
+
         start = time.monotonic()
         response = await call_next(request)
         duration_ms = round((time.monotonic() - start) * 1000, 1)
@@ -141,12 +178,12 @@ async def request_id_middleware(request: Request, call_next):
             logging.getLogger('pastegate.access').info(
                 f'{request.method} {request.url.path} {response.status_code}',
                 extra={
-                    'event':       'http_request',
-                    'method':      request.method,
-                    'path':        request.url.path,
-                    'status':      response.status_code,
+                    'event': 'http_request',
+                    'method': request.method,
+                    'path': request.url.path,
+                    'status': response.status_code,
                     'duration_ms': duration_ms,
-                    'client_ip':   request.client.host if request.client else None,
+                    'client_ip': request.client.host if request.client else None,
                 },
             )
 
@@ -158,6 +195,7 @@ async def request_id_middleware(request: Request, call_next):
 
 # ── Rate limiting middleware ──────────────────────────────────────
 
+
 def _login_rate_limited(ip: str) -> bool:
     with SessionLocal() as db:
         return ratelimit.hit(db, f'login:{ip}', RATE_LIMIT_MAX, RATE_LIMIT_WINDOW)
@@ -167,6 +205,7 @@ def _login_rate_limited(ip: str) -> bool:
 # failures in the window, every setup POST is rejected – also with the correct
 # token, otherwise 429 vs. 200 would still tell a guesser which token is right.
 # GET /setup/status is never limited (the dashboard calls it on every page load).
+
 
 def _setup_failures(ip: str) -> int:
     with SessionLocal() as db:
@@ -221,6 +260,7 @@ async def rate_limit_middleware(request: Request, call_next):
 # ── Language middleware ───────────────────────────────────────────
 # Registered last = outermost middleware → also applies to the 429 above.
 
+
 @app.middleware('http')
 async def language_middleware(request: Request, call_next):
     lang = parse_accept_language(request.headers.get('accept-language'))
@@ -243,6 +283,7 @@ app.include_router(events.router)
 app.include_router(admin.router)
 app.include_router(data.router)
 app.include_router(custom_rules.router)
+app.include_router(siem.router)
 app.include_router(sso.router)
 app.include_router(setup.router)
 app.include_router(meta.router)
@@ -260,13 +301,13 @@ def healthz():
     Public — no auth required so external monitoring tools can use it.
     Returns 200 if the DB is reachable, 503 otherwise.
     """
-    import time
     start = time.monotonic()
     db_ok = False
     db_error = None
     try:
         with SessionLocal() as db:
             from sqlalchemy import text as _text
+
             db.execute(_text('SELECT 1'))
             db_ok = True
     except Exception as e:
@@ -275,9 +316,9 @@ def healthz():
     db_latency_ms = round((time.monotonic() - start) * 1000, 1)
 
     payload = {
-        'status':        'ok' if db_ok else 'degraded',
-        'version':       app.version,
-        'db':            {'ok': db_ok, 'latency_ms': db_latency_ms},
+        'status': 'ok' if db_ok else 'degraded',
+        'version': app.version,
+        'db': {'ok': db_ok, 'latency_ms': db_latency_ms},
     }
     if db_error:
         payload['db']['error_type'] = db_error
@@ -291,13 +332,9 @@ def healthz():
 # Serves the built dashboard if a static/ build is present. Applies to every
 # deployment: nginx proxies all paths ('/' and '/api/') to uvicorn and serves
 # no files itself, native as well as container.
-import os as _os
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-
-_STATIC_DIR   = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), 'static')
-_ASSETS_DIR   = _os.path.join(_STATIC_DIR, 'assets')
-_INDEX_HTML   = _os.path.join(_STATIC_DIR, 'index.html')
+_STATIC_DIR = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), 'static')
+_ASSETS_DIR = _os.path.join(_STATIC_DIR, 'assets')
+_INDEX_HTML = _os.path.join(_STATIC_DIR, 'index.html')
 
 if _os.path.isdir(_ASSETS_DIR):
     app.mount('/assets', StaticFiles(directory=_ASSETS_DIR), name='assets')

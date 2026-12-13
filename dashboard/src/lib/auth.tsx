@@ -13,15 +13,22 @@ interface AuthCtx {
 const Ctx = createContext<AuthCtx | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser]   = useState<User | null>(null)
+  const [user, setUser] = useState<User | null>(null)
   const [token, setToken] = useState<string | null>(localStorage.getItem('pg_token'))
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!token) { setLoading(false); return }
-    authApi.me()
+    if (!token) {
+      setLoading(false)
+      return
+    }
+    authApi
+      .me()
       .then(u => setUser(u as User))
-      .catch(() => { localStorage.removeItem('pg_token'); setToken(null) })
+      .catch(() => {
+        localStorage.removeItem('pg_token')
+        setToken(null)
+      })
       .finally(() => setLoading(false))
   }, [token])
 

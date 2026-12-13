@@ -18,9 +18,11 @@
       // Slate (Notion-like, many modern React editors)
       if (node.hasAttribute && node.hasAttribute('data-slate-editor')) return 'slate';
       // ProseMirror (Atlassian, TipTap)
-      if (node.classList && (node.classList.contains('ProseMirror') || node.classList.contains('tiptap'))) return 'prosemirror';
+      if (node.classList && (node.classList.contains('ProseMirror') || node.classList.contains('tiptap')))
+        return 'prosemirror';
       // CodeMirror v6 (.cm-editor) and v5 (.CodeMirror)
-      if (node.classList && (node.classList.contains('cm-editor') || node.classList.contains('CodeMirror'))) return 'codemirror';
+      if (node.classList && (node.classList.contains('cm-editor') || node.classList.contains('CodeMirror')))
+        return 'codemirror';
       // Monaco (VS Code Web, GitHub Copilot Web)
       if (node.classList && node.classList.contains('monaco-editor')) return 'monaco';
       // Quill
@@ -39,7 +41,7 @@
     module.exports = { detectEditorType, SUPPORTED_EDITORS };
   }
   if (root) {
-    root.detectEditorType = detectEditorType;       // bare global for content.js
+    root.detectEditorType = detectEditorType; // bare global for content.js
     root.PSEditorDetect = { detectEditorType, SUPPORTED_EDITORS };
   }
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this));
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

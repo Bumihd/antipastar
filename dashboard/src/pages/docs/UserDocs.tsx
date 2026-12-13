@@ -34,30 +34,53 @@ export default function UserDocs() {
         const isOpen = !!open[id]
         return (
           <div key={id} style={{ marginBottom: 8 }}>
-            <button onClick={() => setOpen(o => ({ ...o, [id]: !o[id] }))}
+            <button
+              onClick={() => setOpen(o => ({ ...o, [id]: !o[id] }))}
               aria-expanded={isOpen}
-              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-                padding: '12px 16px', background: 'var(--bg-surface)',
-                border: '1px solid var(--border)', color: 'var(--text)',
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '12px 16px',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border)',
+                color: 'var(--text)',
                 borderRadius: isOpen ? 'var(--radius-lg) var(--radius-lg) 0 0' : 'var(--radius-lg)',
-                cursor: 'pointer', textAlign: 'left' }}>
-              {isOpen
-                ? <ChevronDown size={14} color="var(--text-muted)" />
-                : <ChevronRight size={14} color="var(--text-muted)" />}
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              {isOpen ? (
+                <ChevronDown size={14} color="var(--text-muted)" />
+              ) : (
+                <ChevronRight size={14} color="var(--text-muted)" />
+              )}
               <span style={{ fontSize: 13, fontWeight: 500, flex: 1 }}>{section.title}</span>
             </button>
 
             {isOpen && (
-              <div style={{ background: 'var(--bg-surface)',
-                border: '1px solid var(--border)', borderTop: 'none',
-                borderRadius: '0 0 var(--radius-lg) var(--radius-lg)',
-                padding: '4px 0 8px' }}>
+              <div
+                style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border)',
+                  borderTop: 'none',
+                  borderRadius: '0 0 var(--radius-lg) var(--radius-lg)',
+                  padding: '4px 0 8px',
+                }}
+              >
                 {items.map((item, i) => (
-                  <div key={i} style={{ padding: '14px 20px',
-                    borderBottom: i < items.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                  <div
+                    key={i}
+                    style={{
+                      padding: '14px 20px',
+                      borderBottom: i < items.length - 1 ? '1px solid var(--border)' : 'none',
+                    }}
+                  >
                     <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8 }}>{item.heading}</div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)',
-                      lineHeight: 1.7, whiteSpace: 'pre-line' }}>
+                    <div
+                      style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.7, whiteSpace: 'pre-line' }}
+                    >
                       <Rich text={item.text} />
                     </div>
                     {item.code && <pre style={{ ...codeBlock, margin: '8px 0 0' }}>{item.code}</pre>}

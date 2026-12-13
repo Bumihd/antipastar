@@ -26,7 +26,7 @@
 import hmac
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pyotp
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -66,7 +66,7 @@ def _read_token() -> str | None:
     if not p:
         return None
     try:
-        with open(p, 'r', encoding='utf-8') as f:
+        with open(p, encoding='utf-8') as f:
             return f.read().strip()
     except OSError:
         return None
@@ -97,7 +97,8 @@ def _clear_token() -> bool:
 
 def _active_admin(db: Session) -> User | None:
     return db.scalar(
-        select(User).where(User.role == UserRole.admin, User.is_active == True)  # noqa: E712
+        select(User)
+        .where(User.role == UserRole.admin, User.is_active == True)  # noqa: E712
         .order_by(User.created_at)
     )
 
@@ -107,9 +108,7 @@ def _admin_exists(db: Session) -> bool:
     Guard against setup reactivation: if the only admin is later deactivated
     and the token file was not deleted, /setup must NOT be able to create
     another admin."""
-    return db.scalar(
-        select(User).where(User.role == UserRole.admin).limit(1)
-    ) is not None
+    return db.scalar(select(User).where(User.role == UserRole.admin).limit(1)) is not None
 
 
 def _setup_completed(db: Session) -> bool:
@@ -135,8 +134,7 @@ def _mark_completed(db: Session) -> None:
         .values(id=1, completed=True, completed_at=func.now())
         .on_conflict_do_update(
             index_elements=[SetupState.id],
-            set_={'completed': True,
-                  'completed_at': func.coalesce(SetupState.completed_at, func.now())},
+            set_={'completed': True, 'completed_at': func.coalesce(SetupState.completed_at, func.now())},
             where=SetupState.completed.is_(False),
         )
     )
@@ -156,13 +154,16 @@ def complete_on_admin_login(db: Session, user: User) -> None:
     if user.role != UserRole.admin:
         return
     try:
-        with db.begin_nested():   # savepoint: an error must not abort the login transaction
+        with db.begin_nested():  # savepoint: an error must not abort the login transaction
             if not inspect(db.connection()).has_table(SetupState.__tablename__):
                 return  # migration 0010 pending – the admin-exists fallback locks setup
             _mark_completed(db)
     except SQLAlchemyError:
-        log.warning('could not lock setup on admin login – login continues',
-                    exc_info=True, extra={'event': 'setup_lock_on_login_failed'})
+        log.warning(
+            'could not lock setup on admin login – login continues',
+            exc_info=True,
+            extra={'event': 'setup_lock_on_login_failed'},
+        )
 
 
 def clear_token_after_login(db: Session) -> None:
@@ -173,7 +174,7 @@ def clear_token_after_login(db: Session) -> None:
             return
     except SQLAlchemyError:
         log.warning('setup state could not be read after login', exc_info=True)
-        return   # the login is already committed; never turn it into a 500
+        return  # the login is already committed; never turn it into a 500
     if not _clear_token():
         log.warning('setup is locked, but the token file could not be removed: %s', _token_path())
 
@@ -189,13 +190,14 @@ def _require_token(provided: str, db: Session) -> None:
 
 # ── Schemas ───────────────────────────────────────────────────────
 
+
 class TokenBody(BaseModel):
     token: str = Field(min_length=1, max_length=256)
 
 
 class CreateAdminBody(TokenBody):
     username: str = Field(min_length=2, max_length=64)
-    email:    str = Field(min_length=3, max_length=256)
+    email: str = Field(min_length=3, max_length=256)
     password: str = Field(min_length=12, max_length=256)
 
 
@@ -213,6 +215,7 @@ class SettingsBody(TokenBody):
 
 # ── Endpoints ─────────────────────────────────────────────────────
 
+
 @router.get('/status')
 def status_(db: Session = Depends(get_db)):
     """Public. Drives the frontend gate (/setup redirect).
@@ -220,7 +223,7 @@ def status_(db: Session = Depends(get_db)):
     has_admin = _admin_exists(db)
     return {
         'needs_setup': _setup_open(db) and not has_admin,
-        'has_admin':   has_admin,
+        'has_admin': has_admin,
     }
 
 
@@ -266,7 +269,7 @@ def init_totp(body: TokenBody, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_('setup.totp_already_enabled'))
     secret = pyotp.random_base32()
     qr_uri = pyotp.TOTP(secret).provisioning_uri(name=admin.email, issuer_name='Pastegate')
-    admin.totp_secret  = secret
+    admin.totp_secret = secret
     admin.totp_enabled = False
     db.commit()
     return {'secret': secret, 'qr_uri': qr_uri, 'qr_image': totp_qr_data_uri(qr_uri)}
@@ -318,7 +321,7 @@ def complete(body: TokenBody, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_('setup.cannot_complete'))
     state = db.get(SetupState, 1) or SetupState(id=1)
     state.completed = True
-    state.completed_at = datetime.now(timezone.utc)
+    state.completed_at = datetime.now(UTC)
     db.add(state)
     db.commit()
     cleared = _clear_token()

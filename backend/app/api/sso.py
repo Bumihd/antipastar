@@ -1,13 +1,10 @@
 # app/api/sso.py
 # Azure SSO (OIDC) + LDAP authentication backend implementation
 
-import time
 import hashlib
 import hmac
 import secrets
-import uuid
-from datetime import datetime, timezone
-from typing import Any
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -34,11 +31,11 @@ STATE_TTL = 300  # 5 minutes
 def _azure_role_from_groups(groups: list[str]) -> UserRole:
     """Map Azure AD groups to Pastegate roles."""
     mapping = {
-        'pastegate-itsec':        UserRole.itsec,
-        'pastegate-infosec':      UserRole.infosec,
-        'pastegate-admin':        UserRole.admin,
-        'pastegate-management':   UserRole.management,
-        'pastegate-dataprivacy':  UserRole.dataprivacy,
+        'pastegate-itsec': UserRole.itsec,
+        'pastegate-infosec': UserRole.infosec,
+        'pastegate-admin': UserRole.admin,
+        'pastegate-management': UserRole.management,
+        'pastegate-dataprivacy': UserRole.dataprivacy,
     }
     for group in groups:
         if group in mapping:
@@ -48,11 +45,12 @@ def _azure_role_from_groups(groups: list[str]) -> UserRole:
 
 # ── Azure OIDC ────────────────────────────────────────────────────
 
+
 @router.get('/azure/login')
 async def azure_login(request: Request):
     """Start the Azure OIDC flow – redirects to the Microsoft login page."""
-    tenant_id   = getattr(settings, 'azure_tenant_id', '')
-    client_id   = getattr(settings, 'azure_client_id', '')
+    tenant_id = getattr(settings, 'azure_tenant_id', '')
+    client_id = getattr(settings, 'azure_client_id', '')
 
     if not tenant_id or not client_id:
         raise HTTPException(
@@ -60,23 +58,24 @@ async def azure_login(request: Request):
             detail=_('sso.azure_not_configured'),
         )
 
-    import base64, time as _time
+    import base64
+    import time as _time
+
     ts = str(_time.time())
     sig = hmac.new(settings.secret_key.encode(), ts.encode(), hashlib.sha256).hexdigest()[:16]
     state = base64.b64encode(ts.encode()).rstrip(b'=').decode() + '.' + sig
 
-    redirect_uri = f"{settings.server_url}/api/v1/auth/azure/callback"
+    redirect_uri = f'{settings.server_url}/api/v1/auth/azure/callback'
     params = {
-        'client_id':     client_id,
+        'client_id': client_id,
         'response_type': 'code',
-        'redirect_uri':  redirect_uri,
+        'redirect_uri': redirect_uri,
         'response_mode': 'query',
-        'scope':         'openid profile email https://graph.microsoft.com/GroupMember.Read.All',
-        'state':         state,
+        'scope': 'openid profile email https://graph.microsoft.com/GroupMember.Read.All',
+        'state': state,
     }
-    auth_url = (
-        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/authorize?"
-        + "&".join(f"{k}={v}" for k, v in params.items())
+    auth_url = f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/authorize?' + '&'.join(
+        f'{k}={v}' for k, v in params.items()
     )
     return RedirectResponse(auth_url)
 
@@ -84,15 +83,16 @@ async def azure_login(request: Request):
 @router.get('/azure/callback')
 async def azure_callback(code: str, state: str, db: Session = Depends(get_db)):
     """Azure OIDC callback – exchanges the code for a token, creates/updates the user."""
-    tenant_id     = getattr(settings, 'azure_tenant_id', '')
-    client_id     = getattr(settings, 'azure_client_id', '')
+    tenant_id = getattr(settings, 'azure_tenant_id', '')
+    client_id = getattr(settings, 'azure_client_id', '')
     client_secret = getattr(settings, 'azure_client_secret', '')
-    redirect_uri  = f"{settings.server_url}/api/v1/auth/azure/callback"
+    redirect_uri = f'{settings.server_url}/api/v1/auth/azure/callback'
 
     # Verify state with TTL (state is verified as an HMAC over a timestamp)
     # Simplified: the state is treated as a signed token
     # Format: base64(timestamp):hmac(secret, timestamp)
     import base64
+
     try:
         parts = state.split('.')
         if len(parts) != 2:
@@ -105,18 +105,18 @@ async def azure_callback(code: str, state: str, db: Session = Depends(get_db)):
         if time.time() - ts > STATE_TTL:
             raise ValueError('State expired')
     except Exception:
-        raise HTTPException(status_code=400, detail=_('sso.invalid_state'))
+        raise HTTPException(status_code=400, detail=_('sso.invalid_state')) from None
 
     # Token endpoint
     async with httpx.AsyncClient() as client:
         token_res = await client.post(
-            f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
+            f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token',
             data={
-                'grant_type':    'authorization_code',
-                'client_id':     client_id,
+                'grant_type': 'authorization_code',
+                'client_id': client_id,
                 'client_secret': client_secret,
-                'code':          code,
-                'redirect_uri':  redirect_uri,
+                'code': code,
+                'redirect_uri': redirect_uri,
             },
         )
         if not token_res.is_success:
@@ -140,7 +140,7 @@ async def azure_callback(code: str, state: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=_('sso.profile_failed'))
 
     me = me_res.json()
-    email    = me.get('mail') or me.get('userPrincipalName', '')
+    email = me.get('mail') or me.get('userPrincipalName', '')
     username = email.split('@')[0]
 
     groups: list[str] = []
@@ -164,8 +164,9 @@ async def azure_callback(code: str, state: str, db: Session = Depends(get_db)):
             is_active=True,
         )
         db.add(user)
+        db.flush()  # the audit entry below needs the new user's ID
     else:
-        user.role      = role
+        user.role = role
         user.is_active = True
 
     db.add(AuditLog(actor_id=user.id, action='azure_sso_login'))
@@ -176,12 +177,11 @@ async def azure_callback(code: str, state: str, db: Session = Depends(get_db)):
     jwt, _jti = create_access_token(subject=user.username)
 
     # Redirect to the dashboard with the token
-    return RedirectResponse(
-        f"{settings.server_url}/auth/callback?token={jwt}&role={role.value}"
-    )
+    return RedirectResponse(f'{settings.server_url}/auth/callback?token={jwt}&role={role.value}')
 
 
 # ── LDAP Authentication ───────────────────────────────────────────
+
 
 class LdapLoginRequest(BaseModel):
     username: str
@@ -191,12 +191,12 @@ class LdapLoginRequest(BaseModel):
 @router.post('/ldap/login')
 async def ldap_login(body: LdapLoginRequest, db: Session = Depends(get_db)):
     """LDAP login – authenticates against Active Directory."""
-    ldap_host   = getattr(settings, 'ldap_host', '')
-    ldap_port   = int(getattr(settings, 'ldap_port', 636))
-    ldap_base   = getattr(settings, 'ldap_base_dn', '')
-    ldap_bind   = getattr(settings, 'ldap_bind_dn', '')
-    ldap_pw     = getattr(settings, 'ldap_bind_password', '')
-    ldap_attr   = getattr(settings, 'ldap_user_attr', 'sAMAccountName')
+    ldap_host = getattr(settings, 'ldap_host', '')
+    ldap_port = int(getattr(settings, 'ldap_port', 636))
+    ldap_base = getattr(settings, 'ldap_base_dn', '')
+    ldap_bind = getattr(settings, 'ldap_bind_dn', '')
+    ldap_pw = getattr(settings, 'ldap_bind_password', '')
+    ldap_attr = getattr(settings, 'ldap_user_attr', 'sAMAccountName')
 
     if not ldap_host or not ldap_base:
         raise HTTPException(
@@ -206,23 +206,23 @@ async def ldap_login(body: LdapLoginRequest, db: Session = Depends(get_db)):
 
     try:
         import ldap3
-        from ldap3 import Server, Connection, ALL, NTLM, SIMPLE
-        from ldap3.core.exceptions import LDAPBindError, LDAPException
+        from ldap3 import ALL
     except ImportError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=_('sso.ldap_lib_missing'),
-        )
+        ) from None
 
     use_ssl = ldap_port == 636
-    server  = ldap3.Server(ldap_host, port=ldap_port, use_ssl=use_ssl, get_info=ALL)
+    server = ldap3.Server(ldap_host, port=ldap_port, use_ssl=use_ssl, get_info=ALL)
 
     # Step 1: service account bind
     try:
-        svc_conn = ldap3.Connection(server, user=ldap_bind, password=ldap_pw,
-                                    authentication=ldap3.SIMPLE, auto_bind=True)
+        svc_conn = ldap3.Connection(
+            server, user=ldap_bind, password=ldap_pw, authentication=ldap3.SIMPLE, auto_bind=True
+        )
     except Exception:
-        raise HTTPException(status_code=503, detail=_('sso.ldap_bind_failed'))
+        raise HTTPException(status_code=503, detail=_('sso.ldap_bind_failed')) from None
 
     # Step 2: look up the user
     svc_conn.search(
@@ -234,16 +234,15 @@ async def ldap_login(body: LdapLoginRequest, db: Session = Depends(get_db)):
     if not svc_conn.entries:
         raise HTTPException(status_code=401, detail=_('auth.invalid_credentials'))
 
-    entry   = svc_conn.entries[0]
+    entry = svc_conn.entries[0]
     user_dn = entry.entry_dn
-    email   = str(entry.mail) if 'mail' in entry else f'{body.username}@local'
+    email = str(entry.mail) if 'mail' in entry else f'{body.username}@local'
 
-    # Step 3: user bind (password check)
+    # Step 3: user bind (password check: auto_bind raises on a wrong password)
     try:
-        user_conn = ldap3.Connection(server, user=user_dn, password=body.password,
-                                     authentication=ldap3.SIMPLE, auto_bind=True)
+        ldap3.Connection(server, user=user_dn, password=body.password, authentication=ldap3.SIMPLE, auto_bind=True)
     except Exception:
-        raise HTTPException(status_code=401, detail=_('auth.invalid_credentials'))
+        raise HTTPException(status_code=401, detail=_('auth.invalid_credentials')) from None
 
     # Groups → role
     member_of: list[str] = []
@@ -266,8 +265,9 @@ async def ldap_login(body: LdapLoginRequest, db: Session = Depends(get_db)):
             is_active=True,
         )
         db.add(user)
+        db.flush()  # the audit entry below needs the new user's ID
     else:
-        user.role      = role
+        user.role = role
         user.is_active = True
 
     db.add(AuditLog(actor_id=user.id, action='ldap_login'))
@@ -277,8 +277,8 @@ async def ldap_login(body: LdapLoginRequest, db: Session = Depends(get_db)):
 
     jwt, _jti = create_access_token(subject=user.username)
     return {
-        'access_token':  jwt,
-        'token_type':    'bearer',
-        'role':          role.value,
+        'access_token': jwt,
+        'token_type': 'bearer',
+        'role': role.value,
         'totp_required': False,
     }

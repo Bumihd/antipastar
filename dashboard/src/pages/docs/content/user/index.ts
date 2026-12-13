@@ -5,20 +5,24 @@ import de from './de'
 import fr from './fr'
 import es from './es'
 
-// Neue Sprache: Datei <code>.ts anlegen und hier eine Zeile ergänzen.
+// New language: add <code>.ts and one line here.
 export const USER_DOCS: DocSet<UserDoc> = { en, de, fr, es }
 
-/** Welche Rollen welchen Abschnitt sehen (sprachunabhängig). `null` = alle. */
+/** Which roles see which section (language-independent). `null` = all. */
 export const USER_SECTION_ROLES: Record<UserSectionId, readonly string[] | null> = {
   getting_started: null,
-  admin:           ['admin'],
-  itsec:           ['itsec', 'infosec'],
-  management:      ['management'],
-  dataprivacy:     ['dataprivacy'],
+  admin: ['admin'],
+  itsec: ['itsec', 'infosec'],
+  management: ['management'],
+  dataprivacy: ['dataprivacy'],
 }
 
 export const USER_SECTION_ORDER: readonly UserSectionId[] = [
-  'getting_started', 'admin', 'itsec', 'management', 'dataprivacy',
+  'getting_started',
+  'admin',
+  'itsec',
+  'management',
+  'dataprivacy',
 ]
 
 export type { UserDoc, UserSectionId, DocItem } from './types'

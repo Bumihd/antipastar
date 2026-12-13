@@ -8,17 +8,17 @@ ITSEC = {R.itsec, R.infosec, R.admin}
 
 # (method, path, allowed roles) – mirrors the require_roles() guards in the backend
 MATRIX = [
-    ('GET',  '/api/v1/admin/stats',               ITSEC | {R.management, R.dataprivacy}),
-    ('GET',  '/api/v1/admin/events',              ITSEC),
-    ('GET',  '/api/v1/admin/devices',             ITSEC),
-    ('GET',  '/api/v1/admin/audit-log',           ITSEC | {R.dataprivacy}),
-    ('GET',  '/api/v1/admin/api-keys',            {R.admin}),
-    ('GET',  '/api/v1/admin/users',               {R.admin}),
-    ('GET',  '/api/v1/admin/viewer/events',       ITSEC | {R.viewer}),
-    ('GET',  '/api/v1/admin/viewer-assignments',  {R.admin, R.itsec, R.infosec}),
-    ('GET',  '/api/v1/admin/domain-rules',        {R.admin, R.itsec, R.infosec}),
-    ('GET',  '/api/v1/admin/custom-rules',        {R.admin, R.itsec, R.infosec}),
-    ('GET',  '/api/v1/admin/settings',            {R.admin}),
+    ('GET', '/api/v1/admin/stats', ITSEC | {R.management, R.dataprivacy}),
+    ('GET', '/api/v1/admin/events', ITSEC),
+    ('GET', '/api/v1/admin/devices', ITSEC),
+    ('GET', '/api/v1/admin/audit-log', ITSEC | {R.dataprivacy}),
+    ('GET', '/api/v1/admin/api-keys', {R.admin}),
+    ('GET', '/api/v1/admin/users', {R.admin}),
+    ('GET', '/api/v1/admin/viewer/events', ITSEC | {R.viewer}),
+    ('GET', '/api/v1/admin/viewer-assignments', {R.admin, R.itsec, R.infosec}),
+    ('GET', '/api/v1/admin/domain-rules', {R.admin, R.itsec, R.infosec}),
+    ('GET', '/api/v1/admin/custom-rules', {R.admin, R.itsec, R.infosec}),
+    ('GET', '/api/v1/admin/settings', {R.admin}),
 ]
 
 

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -23,12 +23,12 @@ def _error(kind, config) -> RuleError:
 
 # ── Compiler: keywords ────────────────────────────────────────────
 
+
 def test_keywords_pattern():
     rule = compile_rule('keywords', {'words': ['secret', 'Project Phoenix', 'C++']})
     assert rule.pattern == r'(?:\bProject\s+Phoenix\b|\bsecret\b|\bC\+\+)'
     assert rule.flags == 'gi'
-    assert rule.config == {'words': ['secret', 'Project Phoenix', 'C++'],
-                           'case_sensitive': False, 'whole_word': True}
+    assert rule.config == {'words': ['secret', 'Project Phoenix', 'C++'], 'case_sensitive': False, 'whole_word': True}
 
 
 def test_keywords_matching():
@@ -58,6 +58,7 @@ def test_keywords_dedupe():
 
 # ── Compiler: prefix ──────────────────────────────────────────────
 
+
 def test_prefix_pattern():
     rule = compile_rule('prefix', {'prefix': 'acme_', 'charset': 'alnum', 'min_length': 20, 'max_length': 24})
     assert rule.pattern == r'\bacme_[A-Za-z0-9]{20,24}(?![A-Za-z0-9_])'
@@ -68,17 +69,20 @@ def test_prefix_matching():
     cfg = {'prefix': 'acme_', 'charset': 'alnum', 'min_length': 20, 'max_length': 24}
     token = 'acme_' + 'Ab1' * 7  # 21 characters after the prefix
     assert _matches('prefix', cfg, f'key={token};') == [token]
-    assert _matches('prefix', cfg, 'acme_' + 'a' * 19) == []          # too short
-    assert _matches('prefix', cfg, 'acme_' + 'a' * 30) == []          # too long
-    assert _matches('prefix', cfg, 'xacme_' + 'a' * 20) == []         # in the middle of a word
-    assert _matches('prefix', cfg, 'ACME_' + 'a' * 20) == []          # case-sensitive
+    assert _matches('prefix', cfg, 'acme_' + 'a' * 19) == []  # too short
+    assert _matches('prefix', cfg, 'acme_' + 'a' * 30) == []  # too long
+    assert _matches('prefix', cfg, 'xacme_' + 'a' * 20) == []  # in the middle of a word
+    assert _matches('prefix', cfg, 'ACME_' + 'a' * 20) == []  # case-sensitive
 
 
-@pytest.mark.parametrize('charset,good,bad', [
-    ('hex', 'deadBEEF', 'deadbeefx'),
-    ('digits', '12345678', '1234567a'),
-    ('base64url', 'ab-_CD12', 'ab-_CD12-'),
-])
+@pytest.mark.parametrize(
+    'charset,good,bad',
+    [
+        ('hex', 'deadBEEF', 'deadbeefx'),
+        ('digits', '12345678', '1234567a'),
+        ('base64url', 'ab-_CD12', 'ab-_CD12-'),
+    ],
+)
 def test_prefix_charsets(charset, good, bad):
     cfg = {'prefix': 'tk-', 'charset': charset, 'min_length': 8, 'max_length': 8}
     assert _matches('prefix', cfg, f' tk-{good} ') == [f'tk-{good}']
@@ -87,6 +91,7 @@ def test_prefix_charsets(charset, good, bad):
 
 
 # ── Compiler: pattern ─────────────────────────────────────────────
+
 
 def test_template_pattern():
     assert compile_rule('pattern', {'template': 'KD-######'}).pattern == r'\bKD-[0-9]{6}\b'
@@ -110,6 +115,7 @@ def test_template_errors():
 
 # ── Compiler: regex ───────────────────────────────────────────────
 
+
 def test_regex_ok():
     rule = compile_rule('regex', {'pattern': r'\bINT-\d{4}\b', 'case_sensitive': False})
     assert (rule.pattern, rule.flags) == (r'\bINT-\d{4}\b', 'gi')
@@ -120,32 +126,35 @@ def test_regex_ok():
     compile_rule('regex', {'pattern': r'(?<![A-Z])ZX(?:foo|bar)+'})
 
 
-@pytest.mark.parametrize('pattern,key', [
-    (r'(a+)+b', 'custom_rules.regex_nested_quantifier'),
-    (r'(a*)*b', 'custom_rules.regex_nested_quantifier'),
-    (r'(?:\w+\s?)+$', 'custom_rules.regex_nested_quantifier'),
-    (r'(a|a)*b', 'custom_rules.regex_ambiguous_alternation'),
-    (r'(ab|a[bc])*d', 'custom_rules.regex_ambiguous_alternation'),
-    (r'"(\\.|[^"])*"', 'custom_rules.regex_ambiguous_alternation'),
-    (r'(x)\1', 'custom_rules.regex_backreference'),
-    (r'(x)\k<n>', 'custom_rules.regex_backreference'),
-    (r'(x)(?P=n)', 'custom_rules.regex_backreference'),
-    (r'a*', 'custom_rules.regex_empty_match'),
-    (r'x?', 'custom_rules.regex_empty_match'),
-    (r'^', 'custom_rules.regex_empty_match'),
-    (r'\b', 'custom_rules.regex_empty_match'),
-    (r'(?=a)', 'custom_rules.regex_empty_match'),
-    (r'(?i)secret', 'custom_rules.regex_inline_flags'),
-    (r'(?s:a.b)', 'custom_rules.regex_inline_flags'),
-    (r'\Asecret', 'custom_rules.regex_unsupported'),
-    (r'secret\Z', 'custom_rules.regex_unsupported'),
-    (r'(?P<n>x)', 'custom_rules.regex_unsupported'),
-    (r'(?#c)x', 'custom_rules.regex_unsupported'),
-    (r'x{,3}', 'custom_rules.regex_unsupported'),
-    (r'[]a]', 'custom_rules.regex_unsupported'),
-    (r'(abc', 'custom_rules.regex_invalid'),
-    (r'.*.*.*=', 'custom_rules.regex_too_slow'),
-])
+@pytest.mark.parametrize(
+    'pattern,key',
+    [
+        (r'(a+)+b', 'custom_rules.regex_nested_quantifier'),
+        (r'(a*)*b', 'custom_rules.regex_nested_quantifier'),
+        (r'(?:\w+\s?)+$', 'custom_rules.regex_nested_quantifier'),
+        (r'(a|a)*b', 'custom_rules.regex_ambiguous_alternation'),
+        (r'(ab|a[bc])*d', 'custom_rules.regex_ambiguous_alternation'),
+        (r'"(\\.|[^"])*"', 'custom_rules.regex_ambiguous_alternation'),
+        (r'(x)\1', 'custom_rules.regex_backreference'),
+        (r'(x)\k<n>', 'custom_rules.regex_backreference'),
+        (r'(x)(?P=n)', 'custom_rules.regex_backreference'),
+        (r'a*', 'custom_rules.regex_empty_match'),
+        (r'x?', 'custom_rules.regex_empty_match'),
+        (r'^', 'custom_rules.regex_empty_match'),
+        (r'\b', 'custom_rules.regex_empty_match'),
+        (r'(?=a)', 'custom_rules.regex_empty_match'),
+        (r'(?i)secret', 'custom_rules.regex_inline_flags'),
+        (r'(?s:a.b)', 'custom_rules.regex_inline_flags'),
+        (r'\Asecret', 'custom_rules.regex_unsupported'),
+        (r'secret\Z', 'custom_rules.regex_unsupported'),
+        (r'(?P<n>x)', 'custom_rules.regex_unsupported'),
+        (r'(?#c)x', 'custom_rules.regex_unsupported'),
+        (r'x{,3}', 'custom_rules.regex_unsupported'),
+        (r'[]a]', 'custom_rules.regex_unsupported'),
+        (r'(abc', 'custom_rules.regex_invalid'),
+        (r'.*.*.*=', 'custom_rules.regex_too_slow'),
+    ],
+)
 def test_regex_rejected(pattern, key):
     assert _error('regex', {'pattern': pattern}).key == key
 
@@ -159,31 +168,79 @@ def test_regex_extra_flags_rejected():
     assert (err.key, err.params) == ('custom_rules.field_unknown', {'field': 'flags'})
 
 
+def test_regex_budget_setting_is_honoured(monkeypatch):
+    from app.core.config import get_settings
+
+    # No regex scans 5000 characters in 0 ms: a harmless pattern is now too slow
+    monkeypatch.setattr(get_settings(), 'custom_regex_budget_ms', 0)
+    assert _error('regex', {'pattern': r'\bINT-\d{4}\b'}).key == 'custom_rules.regex_too_slow'
+
+
+def test_regex_budget_setting_bounds():
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    assert Settings.model_fields['custom_regex_budget_ms'].default == 100
+    assert Settings(custom_regex_budget_ms=10).custom_regex_budget_ms == 10
+    for value in (9, 1001):
+        with pytest.raises(ValidationError):
+            Settings(custom_regex_budget_ms=value)
+
+
 # ── Validation ────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('kind,config,key,params', [
-    ('nope', {}, 'custom_rules.field_choice', {'field': 'kind'}),
-    ('keywords', [], 'custom_rules.config_not_object', {}),
-    ('keywords', {}, 'custom_rules.field_missing', {'field': 'words'}),
-    ('keywords', {'words': []}, 'custom_rules.list_too_short', {'field': 'words'}),
-    ('keywords', {'words': ['x'] * 51}, 'custom_rules.list_too_long', {'field': 'words'}),
-    ('keywords', {'words': ['ok', 'y' * 65]}, 'custom_rules.field_too_long', {'field': 'words[1]'}),
-    ('keywords', {'words': ['   ']}, 'custom_rules.keyword_blank', {}),
-    ('keywords', {'words': ['a'], 'case_sensitive': 'yes'}, 'custom_rules.field_type', {'field': 'case_sensitive'}),
-    ('keywords', {'words': 'abc'}, 'custom_rules.field_type', {'field': 'words'}),
-    ('prefix', {'prefix': 'x', 'charset': 'alnum', 'min_length': 8, 'max_length': 8},
-     'custom_rules.field_too_short', {'field': 'prefix'}),
-    ('prefix', {'prefix': 'xx', 'charset': 'b64', 'min_length': 8, 'max_length': 8},
-     'custom_rules.field_choice', {'field': 'charset'}),
-    ('prefix', {'prefix': 'xx', 'charset': 'hex', 'min_length': 3, 'max_length': 8},
-     'custom_rules.field_too_small', {'field': 'min_length'}),
-    ('prefix', {'prefix': 'xx', 'charset': 'hex', 'min_length': 8, 'max_length': 257},
-     'custom_rules.field_too_large', {'field': 'max_length'}),
-    ('prefix', {'prefix': 'xx', 'charset': 'hex', 'min_length': 10, 'max_length': 8},
-     'custom_rules.max_below_min', {}),
-    ('prefix', {'prefix': 'xx', 'charset': 'hex', 'min_length': '8', 'max_length': 8},
-     'custom_rules.field_type', {'field': 'min_length'}),
-])
+
+@pytest.mark.parametrize(
+    'kind,config,key,params',
+    [
+        ('nope', {}, 'custom_rules.field_choice', {'field': 'kind'}),
+        ('keywords', [], 'custom_rules.config_not_object', {}),
+        ('keywords', {}, 'custom_rules.field_missing', {'field': 'words'}),
+        ('keywords', {'words': []}, 'custom_rules.list_too_short', {'field': 'words'}),
+        ('keywords', {'words': ['x'] * 51}, 'custom_rules.list_too_long', {'field': 'words'}),
+        ('keywords', {'words': ['ok', 'y' * 65]}, 'custom_rules.field_too_long', {'field': 'words[1]'}),
+        ('keywords', {'words': ['   ']}, 'custom_rules.keyword_blank', {}),
+        ('keywords', {'words': ['a'], 'case_sensitive': 'yes'}, 'custom_rules.field_type', {'field': 'case_sensitive'}),
+        ('keywords', {'words': 'abc'}, 'custom_rules.field_type', {'field': 'words'}),
+        (
+            'prefix',
+            {'prefix': 'x', 'charset': 'alnum', 'min_length': 8, 'max_length': 8},
+            'custom_rules.field_too_short',
+            {'field': 'prefix'},
+        ),
+        (
+            'prefix',
+            {'prefix': 'xx', 'charset': 'b64', 'min_length': 8, 'max_length': 8},
+            'custom_rules.field_choice',
+            {'field': 'charset'},
+        ),
+        (
+            'prefix',
+            {'prefix': 'xx', 'charset': 'hex', 'min_length': 3, 'max_length': 8},
+            'custom_rules.field_too_small',
+            {'field': 'min_length'},
+        ),
+        (
+            'prefix',
+            {'prefix': 'xx', 'charset': 'hex', 'min_length': 8, 'max_length': 257},
+            'custom_rules.field_too_large',
+            {'field': 'max_length'},
+        ),
+        (
+            'prefix',
+            {'prefix': 'xx', 'charset': 'hex', 'min_length': 10, 'max_length': 8},
+            'custom_rules.max_below_min',
+            {},
+        ),
+        (
+            'prefix',
+            {'prefix': 'xx', 'charset': 'hex', 'min_length': '8', 'max_length': 8},
+            'custom_rules.field_type',
+            {'field': 'min_length'},
+        ),
+    ],
+)
 def test_validation_errors(kind, config, key, params):
     err = _error(kind, config)
     assert err.key == key
@@ -193,8 +250,13 @@ def test_validation_errors(kind, config, key, params):
 
 # ── API ───────────────────────────────────────────────────────────
 
-KEYWORDS_BODY = {'name': 'Project names', 'description': 'Internal code names', 'kind': 'keywords',
-                 'config': {'words': ['Phoenix', 'Nebula']}, 'severity': 'high'}
+KEYWORDS_BODY = {
+    'name': 'Project names',
+    'description': 'Internal code names',
+    'kind': 'keywords',
+    'config': {'words': ['Phoenix', 'Nebula']},
+    'severity': 'high',
+}
 
 
 @pytest.fixture
@@ -213,19 +275,43 @@ def test_crud_and_audit(client, db, admin_headers):
     assert rule['pattern'] == r'(?:\bPhoenix\b|\bNebula\b)' and rule['flags'] == 'gi'
     assert rule['config'] == {'words': ['Phoenix', 'Nebula'], 'case_sensitive': False, 'whole_word': True}
     assert rule['is_active'] is True and rule['severity'] == 'high' and rule['kind'] == 'keywords'
-    assert set(rule) == {'id', 'rule_id', 'name', 'description', 'kind', 'config', 'severity',
-                         'is_active', 'pattern', 'flags', 'created_at', 'updated_at'}
+    assert set(rule) == {
+        'id',
+        'rule_id',
+        'name',
+        'description',
+        'kind',
+        'config',
+        'severity',
+        'is_active',
+        'pattern',
+        'flags',
+        'created_at',
+        'updated_at',
+    }
     assert db.get(CustomRule, rid).created_by == user.id
 
-    r2 = client.post(BASE, headers=headers, json={
-        'name': 'Customer number', 'kind': 'pattern', 'config': {'template': 'KD-######'}, 'severity': 'medium'})
+    r2 = client.post(
+        BASE,
+        headers=headers,
+        json={'name': 'Customer number', 'kind': 'pattern', 'config': {'template': 'KD-######'}, 'severity': 'medium'},
+    )
     assert r2.status_code == 201
     listed = client.get(BASE, headers=headers).json()
     assert [x['name'] for x in listed] == ['Customer number', 'Project names']
 
-    r = client.put(f'{BASE}/{rid}', headers=headers, json={
-        **KEYWORDS_BODY, 'name': 'Tokens', 'kind': 'prefix', 'severity': 'critical', 'is_active': False,
-        'config': {'prefix': 'acme_', 'charset': 'hex', 'min_length': 16, 'max_length': 16}})
+    r = client.put(
+        f'{BASE}/{rid}',
+        headers=headers,
+        json={
+            **KEYWORDS_BODY,
+            'name': 'Tokens',
+            'kind': 'prefix',
+            'severity': 'critical',
+            'is_active': False,
+            'config': {'prefix': 'acme_', 'charset': 'hex', 'min_length': 16, 'max_length': 16},
+        },
+    )
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['id'] == str(rid) and body['kind'] == 'prefix' and body['is_active'] is False
@@ -237,8 +323,8 @@ def test_crud_and_audit(client, db, admin_headers):
     assert len(client.get(BASE, headers=headers).json()) == 1
 
     logs = db.query(AuditLog).filter_by(target_hash=rid.hex).all()
-    assert sorted(l.action for l in logs) == ['custom_rule_create', 'custom_rule_delete', 'custom_rule_update']
-    assert all(l.actor_id == user.id for l in logs)
+    assert sorted(entry.action for entry in logs) == ['custom_rule_create', 'custom_rule_delete', 'custom_rule_update']
+    assert all(entry.actor_id == user.id for entry in logs)
 
 
 def test_create_invalid_config_translated(client, admin_headers):
@@ -264,18 +350,25 @@ def test_update_invalid_uuid(client, admin_headers):
 
 def test_preview(client, admin_headers):
     _user, headers = admin_headers
-    r = client.post(f'{BASE}/preview', headers=headers,
-                    json={'kind': 'pattern', 'config': {'template': 'PRJ-AAA-####'}})
+    r = client.post(
+        f'{BASE}/preview', headers=headers, json={'kind': 'pattern', 'config': {'template': 'PRJ-AAA-####'}}
+    )
     assert r.status_code == 200
     assert r.json() == {'pattern': r'\bPRJ-[A-Z]{3}-[0-9]{4}\b', 'flags': 'g'}
 
-    r = client.post(f'{BASE}/preview', headers={**headers, 'Accept-Language': 'es'},
-                    json={'kind': 'regex', 'config': {'pattern': 'a*'}})
+    r = client.post(
+        f'{BASE}/preview',
+        headers={**headers, 'Accept-Language': 'es'},
+        json={'kind': 'regex', 'config': {'pattern': 'a*'}},
+    )
     assert r.status_code == 422
     assert r.json()['detail'] == 'La expresión coincide con texto vacío y se activaría en todas partes.'
 
-    r = client.post(f'{BASE}/preview', headers={**headers, 'Accept-Language': 'en'},
-                    json={'kind': 'prefix', 'config': {'prefix': 'ab', 'charset': 'hex', 'min_length': 4}})
+    r = client.post(
+        f'{BASE}/preview',
+        headers={**headers, 'Accept-Language': 'en'},
+        json={'kind': 'prefix', 'config': {'prefix': 'ab', 'charset': 'hex', 'min_length': 4}},
+    )
     assert r.status_code == 422
     assert r.json()['detail'] == 'Field "max_length" is missing.'
 
@@ -307,8 +400,12 @@ def test_rbac_forbidden(client, make_user, login, role, db):
     rid = uuid.uuid4()
     assert client.get(BASE, headers=headers).status_code == 403
     assert client.post(BASE, headers=headers, json=KEYWORDS_BODY).status_code == 403
-    assert client.post(f'{BASE}/preview', headers=headers,
-                       json={'kind': 'pattern', 'config': {'template': '###'}}).status_code == 403
+    assert (
+        client.post(
+            f'{BASE}/preview', headers=headers, json={'kind': 'pattern', 'config': {'template': '###'}}
+        ).status_code
+        == 403
+    )
     assert client.put(f'{BASE}/{rid}', headers=headers, json=KEYWORDS_BODY).status_code == 403
     assert client.delete(f'{BASE}/{rid}', headers=headers).status_code == 403
     assert db.query(CustomRule).count() == 0
@@ -321,6 +418,7 @@ def test_requires_auth(client):
 
 # ── Delivery to the extension ─────────────────────────────────────
 
+
 def test_config_delivers_active_rules(client, api_key, admin_headers):
     raw, _key = api_key
     _user, headers = admin_headers
@@ -329,10 +427,16 @@ def test_config_delivers_active_rules(client, api_key, admin_headers):
 
     r = client.get('/api/v1/config', headers={'X-API-Key': raw})
     assert r.status_code == 200
-    assert r.json()['custom_rules'] == [{
-        'rule_id': active['rule_id'], 'name': 'Project names', 'description': 'Internal code names',
-        'severity': 'high', 'pattern': active['pattern'], 'flags': 'gi',
-    }]
+    assert r.json()['custom_rules'] == [
+        {
+            'rule_id': active['rule_id'],
+            'name': 'Project names',
+            'description': 'Internal code names',
+            'severity': 'high',
+            'pattern': active['pattern'],
+            'flags': 'gi',
+        }
+    ]
 
 
 def test_config_without_custom_rules(client, api_key):
@@ -342,11 +446,22 @@ def test_config_without_custom_rules(client, api_key):
 
 def test_event_with_custom_rule_id(client, api_key, db):
     raw, _key = api_key
-    ts = datetime.now(timezone.utc).isoformat()
-    r = client.post('/api/v1/events/batch', headers={'X-API-Key': raw}, json={
-        'device_id': str(uuid.uuid4()),
-        'events': [{'ts': ts, 'url_hash': 'a' * 64, 'host': 'chat.example.com', 'action': 'blocked',
-                    'findings': [{'rule_id': 'custom_0a1b2c3d', 'severity': 'high'}]}],
-    })
+    ts = datetime.now(UTC).isoformat()
+    r = client.post(
+        '/api/v1/events/batch',
+        headers={'X-API-Key': raw},
+        json={
+            'device_id': str(uuid.uuid4()),
+            'events': [
+                {
+                    'ts': ts,
+                    'url_hash': 'a' * 64,
+                    'host': 'chat.example.com',
+                    'action': 'blocked',
+                    'findings': [{'rule_id': 'custom_0a1b2c3d', 'severity': 'high'}],
+                }
+            ],
+        },
+    )
     assert r.status_code == 202, r.text
     assert db.query(EventFinding).filter_by(rule_id='custom_0a1b2c3d').count() == 1

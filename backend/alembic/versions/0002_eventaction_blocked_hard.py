@@ -12,14 +12,15 @@ on existing systems.
 PostgreSQL 12+ allows ALTER TYPE ... ADD VALUE inside a transaction as long as
 the new value is not used in the same transaction (it is not here).
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = '0002_blocked_hard'
-down_revision: Union[str, None] = '0001_baseline'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = '0001_baseline'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

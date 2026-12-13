@@ -1,7 +1,7 @@
 import type { ApiSectionId, EndpointId, EndpointText } from './endpoints'
 
-// Struktur der API-Doku. Jede Sprachdatei muss alle Abschnitte, alle Endpoints und
-// alle Body-/Query-Felder aus endpoints.ts beschreiben. Inline-Markup: `code`, **fett**.
+// Structure of the API documentation. Every language file must describe all sections,
+// all endpoints and all body/query fields from endpoints.ts. Inline markup: `code`, **bold**.
 
 export interface ApiDoc {
   ui: {
@@ -15,7 +15,7 @@ export interface ApiDoc {
     requestBody: string
     queryParams: string
     response: string
-    /** Hinweis zu Accept-Language / Fehlermeldungen. */
+    /** Note on Accept-Language / error messages. */
     languageNote: string
   }
   sections: Record<ApiSectionId, string>

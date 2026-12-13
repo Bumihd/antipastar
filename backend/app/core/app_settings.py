@@ -1,7 +1,7 @@
 # app/core/app_settings.py
 # Organisation-wide settings (app_settings table).
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ def set_setting(db: Session, key: str, value: str) -> None:
     row = db.get(AppSetting, key)
     if row:
         row.value = value
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
     else:
         db.add(AppSetting(key=key, value=value))
 

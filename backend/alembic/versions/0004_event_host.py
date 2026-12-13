@@ -9,15 +9,17 @@ dashboard ("which app did the event come from"). The full URL stays anonymous
 via url_hash. On fresh installs create_all() already creates the column from
 the model; this migration adds it on existing systems.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = '0004_event_host'
-down_revision: Union[str, None] = '0003_event_indexes'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = '0003_event_indexes'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

@@ -28,7 +28,9 @@ let cacheOwner: string | null = null
 let inflight: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
-function notify() { listeners.forEach(fn => fn()) }
+function notify() {
+  listeners.forEach(fn => fn())
+}
 
 export function setCustomRuleCache(rules: CustomRule[]) {
   cache = new Map(rules.map(r => [r.rule_id, r.name]))
@@ -36,12 +38,21 @@ export function setCustomRuleCache(rules: CustomRule[]) {
 }
 
 function ensureLoaded(owner: string) {
-  if (cacheOwner !== owner) { cache = null; inflight = null; cacheOwner = owner }
+  if (cacheOwner !== owner) {
+    cache = null
+    inflight = null
+    cacheOwner = owner
+  }
   if (cache || inflight) return
-  inflight = customRules.list()
+  inflight = customRules
+    .list()
     .then(setCustomRuleCache)
-    .catch(() => { cache = new Map() })  // no retry storm; the fallback label applies
-    .finally(() => { inflight = null })
+    .catch(() => {
+      cache = new Map()
+    }) // no retry storm; the fallback label applies
+    .finally(() => {
+      inflight = null
+    })
 }
 
 export function useRuleLabel(): (ruleId: string) => string {
@@ -55,14 +66,19 @@ export function useRuleLabel(): (ruleId: string) => string {
     const fn = () => setVersion(v => v + 1)
     listeners.add(fn)
     ensureLoaded(user.username)
-    return () => { listeners.delete(fn) }
+    return () => {
+      listeners.delete(fn)
+    }
   }, [canList, user?.username])
 
-  return useCallback((ruleId: string) => {
-    if (isCustomRuleId(ruleId)) {
-      const name = canList ? cache?.get(ruleId) : undefined
-      return name || t('rules_custom_fallback', { id: ruleId })
-    }
-    return builtinRuleName(ruleId, lang) ?? prettifyRuleId(ruleId)
-  }, [t, lang, canList, version])
+  return useCallback(
+    (ruleId: string) => {
+      if (isCustomRuleId(ruleId)) {
+        const name = canList ? cache?.get(ruleId) : undefined
+        return name || t('rules_custom_fallback', { id: ruleId })
+      }
+      return builtinRuleName(ruleId, lang) ?? prettifyRuleId(ruleId)
+    },
+    [t, lang, canList, version],
+  )
 }

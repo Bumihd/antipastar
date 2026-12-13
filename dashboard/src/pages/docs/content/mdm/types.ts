@@ -1,7 +1,7 @@
-// Struktur des MDM-Guides. Jede Sprachdatei muss exakt diese Form haben.
-// Code-Beispiele (JSON, plist, Registry) sind sprachunabhängig und liegen in MdmGuide.tsx.
-// Inline-Markup: `code` und **fett**. Schritt-Listen sind Tupel, damit alle Sprachen
-// dieselbe Anzahl Schritte haben.
+// Structure of the MDM guide. Every language file must have exactly this shape.
+// Code examples (JSON, plist, registry) are language-independent and live in MdmGuide.tsx.
+// Inline markup: `code` and **bold**. Step lists are tuples so that all languages
+// have the same number of steps.
 
 type Steps4 = [string, string, string, string]
 
