@@ -85,8 +85,11 @@ def test_totp_lockout_is_persisted(client, make_user, db):
 def test_change_password_revokes_current_token(client, make_user, login):
     user = make_user()
     headers = login(user.username)
-    r = client.post('/api/v1/auth/change-password', headers=headers,
-                    json={'current_password': PASSWORD, 'new_password': 'an-even-longer-passphrase'})
+    r = client.post(
+        '/api/v1/auth/change-password',
+        headers=headers,
+        json={'current_password': PASSWORD, 'new_password': 'an-even-longer-passphrase'},
+    )
     assert r.status_code == 204
     assert client.get('/api/v1/auth/me', headers=headers).status_code == 401
     login(user.username, 'an-even-longer-passphrase')
@@ -94,6 +97,7 @@ def test_change_password_revokes_current_token(client, make_user, login):
 
 def test_password_hash_compat_and_long_passwords():
     from app.core.security import hash_password, verify_password
+
     long_pw = 'ä' * 100  # 200 bytes of UTF-8
     h = hash_password(long_pw)
     assert verify_password(long_pw, h)
@@ -101,5 +105,6 @@ def test_password_hash_compat_and_long_passwords():
     assert not verify_password('x', 'not-a-bcrypt-hash')
     # Existing hashes (bcrypt < 5 silently truncated to 72 bytes) remain valid
     import bcrypt
+
     legacy = bcrypt.hashpw(long_pw.encode()[:72], bcrypt.gensalt()).decode()
     assert verify_password(long_pw, legacy)

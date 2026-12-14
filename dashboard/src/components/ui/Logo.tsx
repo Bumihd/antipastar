@@ -11,10 +11,20 @@ export function LogoMark({ size = 20 }: { size?: number }) {
 
 export function Logo({ size = 15 }: { size?: number }) {
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(size * 0.5),
-      fontSize: size, fontWeight: 500, letterSpacing: '-0.2px' }}>
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: Math.round(size * 0.5),
+        fontSize: size,
+        fontWeight: 500,
+        letterSpacing: '-0.2px',
+      }}
+    >
       <LogoMark size={Math.round(size * 1.35)} />
-      <span>Paste<span style={{ color: 'var(--accent)' }}>gate</span></span>
+      <span>
+        Paste<span style={{ color: 'var(--accent)' }}>gate</span>
+      </span>
     </span>
   )
 }

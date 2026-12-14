@@ -11,19 +11,20 @@ type UrlMode = 'auto' | 'https-domain' | 'http-domain' | 'https-ip' | 'http-ip' 
 
 export default function BuildExtension() {
   const { t, lang: uiLang, orgLang } = useLang()
-  const [keys, setKeys]       = useState<any[]>([])
-  const [keyId, setKeyId]     = useState('')
+  const [keys, setKeys] = useState<any[]>([])
+  const [keyId, setKeyId] = useState('')
   // Extension follows the organization language (end users can additionally switch to English)
-  const [lang, setLang]       = useState<Lang>(orgLang)
+  const [lang, setLang] = useState<Lang>(orgLang)
   const [langTouched, setLangTouched] = useState(false)
   const [building, setBuilding] = useState(false)
-  const [error, setError]     = useState('')
+  const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [replacePrevious, setReplacePrevious] = useState(false)
+  const [reportIdentity, setReportIdentity] = useState(false)
 
   // URL configuration
-  const [urlMode, setUrlMode]     = useState<UrlMode>('auto')
-  const [domain, setDomain]       = useState('')
+  const [urlMode, setUrlMode] = useState<UrlMode>('auto')
+  const [domain, setDomain] = useState('')
   const [ipAddress, setIpAddress] = useState('')
   const [customUrl, setCustomUrl] = useState('')
 
@@ -40,22 +41,27 @@ export default function BuildExtension() {
   }, [])
 
   // orgLang loads asynchronously – apply the default as long as nothing was chosen manually
-  useEffect(() => { if (!langTouched) setLang(orgLang) }, [orgLang, langTouched])
+  useEffect(() => {
+    if (!langTouched) setLang(orgLang)
+  }, [orgLang, langTouched])
 
   useEffect(() => {
-    apiKeys.list().then(k => {
-      // Base keys only: deploy keys belong to a base key and are regenerated per build
-      const active = k.filter((x: any) => x.is_active && !x.parent_id)
-      setKeys(active)
-      if (active.length > 0) setKeyId(active[0].id)
-    }).catch(() => setError(t('apikeys_load_failed')))
+    apiKeys
+      .list()
+      .then(k => {
+        // Base keys only: deploy keys belong to a base key and are regenerated per build
+        const active = k.filter((x: any) => x.is_active && !x.parent_id)
+        setKeys(active)
+        if (active.length > 0) setKeyId(active[0].id)
+      })
+      .catch(() => setError(t('apikeys_load_failed')))
   }, [t])
 
   // Computes the final URL passed to the backend
   function computeServerUrl(): string | undefined {
     switch (urlMode) {
       case 'auto':
-        return undefined  // backend uses .env + header detection
+        return undefined // backend uses .env + header detection
       case 'https-domain':
         return domain ? `https://${domain.replace(/^https?:\/\//, '')}` : undefined
       case 'http-domain':
@@ -72,7 +78,10 @@ export default function BuildExtension() {
   const previewUrl = computeServerUrl() || `${window.location.protocol}//${window.location.host}`
 
   const build = async () => {
-    if (!keyId) { setError(t('build_select_key_first')); return }
+    if (!keyId) {
+      setError(t('build_select_key_first'))
+      return
+    }
 
     // URL validation
     const url = computeServerUrl()
@@ -97,10 +106,10 @@ export default function BuildExtension() {
     setError('')
     setSuccess(false)
     try {
-      const blob = await extensionBuilder.build(lang, keyId, url, replacePrevious)
+      const blob = await extensionBuilder.build(lang, keyId, url, replacePrevious, reportIdentity)
       const objUrl = URL.createObjectURL(blob)
-      const a    = document.createElement('a')
-      a.href     = objUrl
+      const a = document.createElement('a')
+      a.href = objUrl
       a.download = `pastegate-extension-${lang}.zip`
       a.click()
       URL.revokeObjectURL(objUrl)
@@ -129,25 +138,62 @@ export default function BuildExtension() {
               {t('build_select_key')}
             </label>
             <select id="build-key" style={select} value={keyId} onChange={e => setKeyId(e.target.value)}>
-              {keys.length === 0
-                ? <option value="">{t('build_no_keys')}</option>
-                : keys.map(k => (
-                    <option key={k.id} value={k.id}>
-                      {k.name} {k.last_used
-                        ? `(${t('build_last_used')}: ${fmtDate(k.last_used, uiLang)})`
-                        : `(${t('build_never_used')})`}
-                    </option>
-                  ))
-              }
+              {keys.length === 0 ? (
+                <option value="">{t('build_no_keys')}</option>
+              ) : (
+                keys.map(k => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}{' '}
+                    {k.last_used
+                      ? `(${t('build_last_used')}: ${fmtDate(k.last_used, uiLang)})`
+                      : `(${t('build_never_used')})`}
+                  </option>
+                ))
+              )}
             </select>
             <p style={hint}>{t('build_key_recommendation')}</p>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10,
-              fontSize: 12.5, color: 'var(--text)', cursor: 'pointer' }}>
-              <input type="checkbox" checked={replacePrevious}
-                onChange={e => setReplacePrevious(e.target.checked)} style={{ marginTop: 2 }} />
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                marginTop: 10,
+                fontSize: 12.5,
+                color: 'var(--text)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={replacePrevious}
+                onChange={e => setReplacePrevious(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
               <span>
                 {t('build_replace_previous')}
                 <span style={{ display: 'block', ...hint }}>{t('build_replace_previous_hint')}</span>
+              </span>
+            </label>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                marginTop: 10,
+                fontSize: 12.5,
+                color: 'var(--text)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={reportIdentity}
+                onChange={e => setReportIdentity(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                {t('build_report_identity')}
+                <span style={{ display: 'block', ...hint }}>{t('build_report_identity_hint')}</span>
               </span>
             </label>
           </div>
@@ -158,8 +204,12 @@ export default function BuildExtension() {
               <Server size={13} style={{ marginRight: 6 }} />
               {t('build_server_url')}
             </label>
-            <select id="build-url-mode" style={select} value={urlMode}
-              onChange={e => setUrlMode(e.target.value as UrlMode)}>
+            <select
+              id="build-url-mode"
+              style={select}
+              value={urlMode}
+              onChange={e => setUrlMode(e.target.value as UrlMode)}
+            >
               <option value="auto">{t('build_url_mode_auto')}</option>
               <option value="https-domain">{t('build_url_mode_https_domain')}</option>
               <option value="http-domain">{t('build_url_mode_http_domain')}</option>
@@ -170,19 +220,34 @@ export default function BuildExtension() {
 
             {/* Technical example values – language-neutral */}
             {(urlMode === 'https-domain' || urlMode === 'http-domain') && (
-              <input style={input} type="text" value={domain} aria-label={t('build_server_url')}
+              <input
+                style={input}
+                type="text"
+                value={domain}
+                aria-label={t('build_server_url')}
                 onChange={e => setDomain(e.target.value)}
-                placeholder="pastegate.example.com" />
+                placeholder="pastegate.example.com"
+              />
             )}
             {(urlMode === 'https-ip' || urlMode === 'http-ip') && (
-              <input style={input} type="text" value={ipAddress} aria-label={t('build_server_url')}
+              <input
+                style={input}
+                type="text"
+                value={ipAddress}
+                aria-label={t('build_server_url')}
                 onChange={e => setIpAddress(e.target.value)}
-                placeholder="10.0.0.10" />
+                placeholder="10.0.0.10"
+              />
             )}
             {urlMode === 'custom' && (
-              <input style={input} type="text" value={customUrl} aria-label={t('build_server_url')}
+              <input
+                style={input}
+                type="text"
+                value={customUrl}
+                aria-label={t('build_server_url')}
                 onChange={e => setCustomUrl(e.target.value)}
-                placeholder="https://internal.example.com:8443" />
+                placeholder="https://internal.example.com:8443"
+              />
             )}
 
             {/* URL Preview */}
@@ -199,16 +264,30 @@ export default function BuildExtension() {
               <Globe size={13} style={{ marginRight: 6 }} />
               {t('build_lang')}
             </label>
-            <LanguageSelect value={lang} label={t('build_lang')}
-              onChange={l => { setLang(l); setLangTouched(true) }}
-              style={{ ...select, width: 'auto', minWidth: 180 }} />
+            <LanguageSelect
+              value={lang}
+              label={t('build_lang')}
+              onChange={l => {
+                setLang(l)
+                setLangTouched(true)
+              }}
+              style={{ ...select, width: 'auto', minWidth: 180 }}
+            />
             <p style={hint}>{t('build_lang_hint')}</p>
           </div>
         </div>
 
-        {error && <div style={{ marginTop: 16 }}><Alert>{error}</Alert></div>}
+        {error && (
+          <div style={{ marginTop: 16 }}>
+            <Alert>{error}</Alert>
+          </div>
+        )}
 
-        {success && <div style={{ marginTop: 16 }}><Alert type="success">{t('build_success')}</Alert></div>}
+        {success && (
+          <div style={{ marginTop: 16 }}>
+            <Alert type="success">{t('build_success')}</Alert>
+          </div>
+        )}
 
         <Btn onClick={build} disabled={building || keys.length === 0} style={{ marginTop: 20 }}>
           <Download size={14} />
@@ -217,34 +296,52 @@ export default function BuildExtension() {
       </Card>
 
       <Card title={t('build_mdm')} style={{ marginTop: 16 }}>
-        <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.7 }}>
-          {t('build_mdm_hint')}
-        </p>
+        <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.7 }}>{t('build_mdm_hint')}</p>
       </Card>
     </div>
   )
 }
 
 const label: React.CSSProperties = {
-  display: 'flex', alignItems: 'center',
-  fontSize: 12, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 400,
+  display: 'flex',
+  alignItems: 'center',
+  fontSize: 12,
+  color: 'var(--text-muted)',
+  marginBottom: 8,
+  fontWeight: 400,
 }
 const select: React.CSSProperties = {
-  width: '100%', padding: '8px 12px',
-  background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius)', color: 'var(--text)', fontSize: 13, fontFamily: 'inherit',
+  width: '100%',
+  padding: '8px 12px',
+  background: 'var(--bg-elevated)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius)',
+  color: 'var(--text)',
+  fontSize: 13,
+  fontFamily: 'inherit',
 }
 const input: React.CSSProperties = {
-  width: '100%', padding: '8px 12px', marginTop: 8,
-  background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius)', color: 'var(--text)', fontSize: 13,
+  width: '100%',
+  padding: '8px 12px',
+  marginTop: 8,
+  background: 'var(--bg-elevated)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius)',
+  color: 'var(--text)',
+  fontSize: 13,
   fontFamily: 'monospace',
 }
 const preview: React.CSSProperties = {
-  marginTop: 8, padding: '8px 12px',
-  background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius)', fontSize: 12,
+  marginTop: 8,
+  padding: '8px 12px',
+  background: 'var(--bg-elevated)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius)',
+  fontSize: 12,
 }
 const hint: React.CSSProperties = {
-  fontSize: 11, color: 'var(--text-hint)', marginTop: 5, lineHeight: 1.5,
+  fontSize: 11,
+  color: 'var(--text-hint)',
+  marginTop: 5,
+  lineHeight: 1.5,
 }

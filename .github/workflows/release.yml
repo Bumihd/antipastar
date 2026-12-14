@@ -5,29 +5,55 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  # Builds the package with a read-only token: npm install scripts of the dashboard
+  # dependencies never run next to a token that can write to the repository.
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Check version matches tag
         run: |
           tag="${GITHUB_REF_NAME#v}"
           grep -q "__version__ = '$tag'" backend/app/__init__.py
           grep -q "\"version\": \"$tag\"" dashboard/package.json
           grep -q "\"version_name\": \"$tag\"" extension/manifest.json
-      - name: Build source package
-        run: |
-          git archive --format=zip --prefix=pastegate/ -o "pastegate-${GITHUB_REF_NAME}.zip" "$GITHUB_REF_NAME"
-          sha256sum "pastegate-${GITHUB_REF_NAME}.zip" > "pastegate-${GITHUB_REF_NAME}.zip.sha256"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26'
+      # The package ships the dashboard build: servers need no Node.js
+      - name: Build release package
+        run: scripts/build-release.sh "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-package
+          path: pastegate-${{ github.ref_name }}.zip*
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-package
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
+          # CHANGELOG section of this version, wrapped lines joined (GitHub shows every line break)
+          python3 scripts/ci/release_notes.py "$GITHUB_REF_NAME" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           prerelease=""
           case "$GITHUB_REF_NAME" in *-alpha*|*-beta*|*-rc*) prerelease="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" $prerelease --title "Pastegate ${GITHUB_REF_NAME}" \
-            --notes "$notes" pastegate-"${GITHUB_REF_NAME}".zip*
+            --notes-file "$RUNNER_TEMP/notes.md" pastegate-"${GITHUB_REF_NAME}".zip*

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import pkg from './package.json'
+import pkg from './package.json' with { type: 'json' }
 
 export default defineConfig({
   plugins: [react()],
@@ -10,8 +10,8 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
-      }
-    }
+      },
+    },
   },
   build: {
     outDir: '../backend/static',
@@ -26,14 +26,22 @@ export default defineConfig({
         pure_getters: false,
       },
     },
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // Heavy dependencies in their own vendor chunks – smaller initial bundle,
         // better caching (they rarely change).
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
-          icons: ['lucide-react'],
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+            },
+            {
+              name: 'charts',
+              test: /[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|react-smooth|recharts-scale)[\\/]/,
+            },
+            { name: 'icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+          ],
         },
       },
     },

@@ -4,12 +4,12 @@
     "server_url": {
       "type": "string",
       "title": "Pastegate Server URL",
-      "description": "URL of the self-hosted Pastegate backend (e.g. https://pastegate.company.com)"
+      "description": "URL of the Pastegate server. Leave empty to use the extension without a server (rules from this policy only)."
     },
     "api_key": {
       "type": "string",
       "title": "Pastegate API Key",
-      "description": "API key for authenticating with the Pastegate backend"
+      "description": "API key for the Pastegate server. Only needed together with server_url."
     },
     "lang": {
       "type": "string",
@@ -25,7 +25,79 @@
     "user_identity": {
       "type": "string",
       "title": "User identity",
-      "description": "Optional identity of the device user (e.g. UPN/e-mail). Overrides the browser profile e-mail. Stored encrypted on the server and only visible to itsec/infosec users (every lookup is audit-logged)."
+      "description": "Optional identity of the device user (e.g. UPN). Sent to the server only if set here. Stored encrypted; only itsec/infosec can see it, every lookup is audit-logged."
+    },
+    "enforce": {
+      "type": "boolean",
+      "title": "Enforce protection",
+      "description": "true: users cannot turn the extension off."
+    },
+    "allow_bypass": {
+      "type": "boolean",
+      "title": "Allow 'Paste anyway'",
+      "description": "false: detected secrets can never be pasted (on every website). Default: true."
+    },
+    "report_identity": {
+      "type": "boolean",
+      "title": "Report browser profile e-mail",
+      "description": "true: send the browser profile e-mail as device identity. The identity permission is optional in the store version: the popup asks the user to allow it. false: never send it, also if the dashboard build turned it on. Default: not set (the dashboard build decides, otherwise off). user_identity takes priority."
+    },
+    "domain_rules": {
+      "type": "array",
+      "title": "Domain rules",
+      "description": "Applied before rules from the server. warn: warning with bypass; hard_block: no bypass; allow: no scan.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Hostname, or *.example.com for all subdomains"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "hard_block",
+              "allow"
+            ]
+          }
+        }
+      }
+    },
+    "custom_rules": {
+      "type": "array",
+      "title": "Custom detection rules",
+      "description": "Additional detection rules (JavaScript regular expressions). Applied in addition to the built-in rules and rules from the server.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "flags": {
+            "type": "string",
+            "description": "Any of i, m, s, u"
+          }
+        }
+      }
     }
   }
 }

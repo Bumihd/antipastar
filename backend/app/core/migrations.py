@@ -11,7 +11,6 @@
 import os
 import time
 
-from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -19,6 +18,7 @@ from sqlalchemy import inspect
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 
+from alembic import command
 from app.core.database import engine
 
 _ALEMBIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'alembic')
@@ -33,10 +33,10 @@ def _has_column(conn: Connection, table: str, column: str) -> bool:
 # if_not_exists), in order, each with a check whether its change is present.
 # All other migrations are idempotent and may simply run again.
 _NON_IDEMPOTENT = [
-    ('0004_event_host',      lambda c: _has_column(c, 'paste_events', 'host')),
-    ('0005_shared_state',    lambda c: _has_column(c, 'users', 'totp_failed_attempts')),
+    ('0004_event_host', lambda c: _has_column(c, 'paste_events', 'host')),
+    ('0005_shared_state', lambda c: _has_column(c, 'users', 'totp_failed_attempts')),
     ('0008_device_identity', lambda c: _has_column(c, 'devices', 'identity_enc')),
-    ('0009_access_tokens',   lambda c: inspect(c).has_table('access_tokens')),
+    ('0009_access_tokens', lambda c: inspect(c).has_table('access_tokens')),
 ]
 
 

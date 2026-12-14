@@ -28,7 +28,7 @@ const en: UserDoc = {
       items: {
         install: {
           heading: 'Installation',
-          text: 'The installer asks for your domain or IP address and the TLS mode: your own certificate, Let\'s Encrypt, self-signed, or running behind a reverse proxy or gateway (TLS terminates there; Pastegate itself serves HTTP only). If Podman or Docker is available, the app and the database run as containers; otherwise everything is installed directly on the system.\n\nAt the end it shows a **setup URL** and a **setup token**:\n1. Open `https://<your-domain>/setup` in your browser\n2. Enter the setup token\n3. Create the admin account and the first API key in the setup wizard\n\nAll options: `bash install.sh --help`',
+          text: "The installer asks for your domain or IP address and the TLS mode: your own certificate, Let's Encrypt, self-signed, or running behind a reverse proxy or gateway (TLS terminates there; Pastegate itself serves HTTP only). If Podman or Docker is available, the app and the database run as containers; otherwise everything is installed directly on the system.\n\nAt the end it shows a **setup URL** and a **setup token**:\n1. Open `https://<your-domain>/setup` in your browser\n2. Enter the setup token\n3. Create the admin account and the first API key in the setup wizard\n\nAll options: `bash install.sh --help`",
           code: 'sudo bash install.sh',
         },
         org_language: {

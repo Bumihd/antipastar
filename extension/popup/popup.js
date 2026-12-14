@@ -1,70 +1,61 @@
 // Pastegate – popup.js
-// No config panel. No configure button.
-// The server URL comes from config.js (dashboard build) or MDM – never from the user.
+// Shows status, mode (standalone / paired / managed) and local statistics.
+// The server connection comes from policy or the dashboard build.
 
 document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
   await initI18n();
 
-  const toggle    = document.getElementById('enable-toggle');
+  const toggle = document.getElementById('enable-toggle');
   const statusDot = document.getElementById('status-dot');
-  const statusText= document.getElementById('status-text');
+  const statusText = document.getElementById('status-text');
+  const toggleManaged = document.getElementById('toggle-managed');
   const statToday = document.getElementById('stat-today');
   const statTotal = document.getElementById('stat-total');
   const serverDot = document.getElementById('server-dot');
   const serverLbl = document.getElementById('server-url-label');
-  const queueLbl  = document.getElementById('queue-status');
-  const lblToday  = document.getElementById('lbl-today');
-  const lblTotal  = document.getElementById('lbl-total');
+  const queueLbl = document.getElementById('queue-status');
+  const lblToday = document.getElementById('lbl-today');
+  const lblTotal = document.getElementById('lbl-total');
   const lblServer = document.getElementById('lbl-server');
 
   // ── i18n ──────────────────────────────────────────────────────
-  if (lblToday)  lblToday.textContent  = t('stat_today');
-  if (lblTotal)  lblTotal.textContent  = t('stat_total');
+  if (lblToday) lblToday.textContent = t('stat_today');
+  if (lblTotal) lblTotal.textContent = t('stat_total');
   if (lblServer) lblServer.textContent = t('section_server');
-
-  // ── Lang-Switch ───────────────────────────────────────────────
-  // Org language and English only. background.js resolves lang_override to ui_lang.
-  const langSwitch = document.getElementById('lang-switch');
-  let orgLang = (await chrome.storage.local.get(PG_ORG_LANG_KEY))[PG_ORG_LANG_KEY];
-  if (!isSupportedLang(orgLang)) orgLang = PG_FALLBACK_LANG;
-
-  function renderLangSwitch() {
-    if (!langSwitch) return;
-    langSwitch.textContent = '';
-    langSwitch.hidden = orgLang === PG_FALLBACK_LANG;
-    if (langSwitch.hidden) return;
-    langSwitch.setAttribute('aria-label', t('lang_switch'));
-    for (const code of [orgLang, PG_FALLBACK_LANG]) {
-      const btn = document.createElement('button');
-      btn.className = 'lang-btn' + (code === getI18nLang() ? ' active' : '');
-      btn.textContent = psLocales()[code].lang_name;
-      btn.lang = code;
-      btn.addEventListener('click', async () => {
-        setI18nLang(code);
-        renderAll();
-        await chrome.storage.sync.set({ [PG_OVERRIDE_KEY]: code });
-      });
-      langSwitch.appendChild(btn);
-    }
-  }
 
   // ── Load data ─────────────────────────────────────────────────
   const [sync, local] = await Promise.all([
     chrome.storage.sync.get({
-      enabled: true, totalBlocked: 0, todayBlocked: 0, lastDate: '',
+      enabled: true,
+      totalBlocked: 0,
+      todayBlocked: 0,
+      lastDate: '',
     }),
-    chrome.storage.local.get({ server_url: '', api_key: '' }),
+    chrome.storage.local.get({ server_url: '', api_key: '', pg_policy: null, custom_rules: [], domain_rules: [] }),
   ]);
+  let policy;
+  let locked;
+  let orgRules;
+  // Values written by background.js; they can change while the popup is open
+  // (it asks for a config sync below, right after install pg_policy may be missing)
+  function readOrgState() {
+    policy = local.pg_policy || { mode: 'standalone', enforce: false };
+    // enforce or allow_bypass=false: the user cannot switch protection off
+    locked = prefsLocked(policy);
+    // Switched off, only the built-in rules pause (content.js, builtinRulesActive)
+    orgRules = orgRulesPresent({ customRules: local.custom_rules, domainRules: local.domain_rules });
+  }
+  readOrgState();
 
   // config.js always takes priority – apply directly
   if (typeof PASTEGATE_CONFIG !== 'undefined' && PASTEGATE_CONFIG.server_url) {
     local.server_url = PASTEGATE_CONFIG.server_url;
-    local.api_key    = PASTEGATE_CONFIG.api_key;
+    local.api_key = PASTEGATE_CONFIG.api_key;
     // Write to storage so background.js has it too
     chrome.storage.local.set({
       server_url: PASTEGATE_CONFIG.server_url,
-      api_key:    PASTEGATE_CONFIG.api_key,
+      api_key: PASTEGATE_CONFIG.api_key,
     });
   }
 
@@ -81,34 +72,41 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderAll() {
     document.documentElement.lang = getI18nLang();
-    renderLangSwitch();
 
-    // Status
-    toggle.checked = sync.enabled;
-    statusDot.className = 'status-dot' + (sync.enabled ? '' : ' off');
-    statusText.textContent = sync.enabled ? t('status_active') : t('status_inactive');
+    // Status – locked by the organisation, the user cannot switch it off
+    toggle.checked = sync.enabled || locked;
+    toggle.disabled = locked;
+    toggleManaged.textContent = t('mode_managed');
+    toggleManaged.hidden = !locked;
+    // Until the organisation's values are known the built-in rules stay active
+    const status = popupStatus({ enabled: sync.enabled, policy: local.pg_policy, orgRules });
+    statusDot.className = 'status-dot' + (status === 'active' ? '' : ' off');
+    const statusKey = { active: 'status_active', paused: 'status_paused', paused_org: 'status_paused_org' };
+    statusText.textContent = t(statusKey[status]);
 
     // Stats
     statToday.textContent = sync.todayBlocked;
     statTotal.textContent = sync.totalBlocked;
 
-    // Server
+    // Mode / server
     const url = local.server_url || '';
     if (url) {
       serverDot.className = 'server-dot connected';
       serverLbl.textContent = url.replace(/^https?:\/\//, '');
     } else {
       serverDot.className = 'server-dot disconnected';
-      serverLbl.textContent = t('server_unconfigured');
+      serverLbl.textContent = policy.mode === 'managed' ? t('mode_managed') : t('mode_standalone');
     }
+    if (policy.mode === 'managed' && url) serverLbl.title = t('mode_managed');
 
     // Labels i18n
-    if (lblToday)  lblToday.textContent  = t('stat_today');
-    if (lblTotal)  lblTotal.textContent  = t('stat_total');
+    if (lblToday) lblToday.textContent = t('stat_today');
+    if (lblTotal) lblTotal.textContent = t('stat_total');
     if (lblServer) lblServer.textContent = t('section_server');
 
     // Queue
-    if (queueLbl && queueLoaded) {
+    if (queueLbl) queueLbl.hidden = !url;
+    if (queueLbl && queueLoaded && url) {
       if (queueStatus === undefined) {
         queueLbl.textContent = '';
       } else if (!queueStatus || queueStatus.queued === 0) {
@@ -124,18 +122,103 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   renderAll();
 
-  // Language change from the popup or new org language from the server
+  // ── Recent warnings (local history, last 3) ──────────────────
+  const recentList = document.getElementById('recent-list');
+  const recentEmpty = document.getElementById('recent-empty');
+  const openSettings = document.getElementById('open-settings');
+  let history = (await chrome.storage.local.get({ [PG_HISTORY_KEY]: [] }))[PG_HISTORY_KEY];
+
+  function renderRecent() {
+    document.getElementById('recent-h').textContent = t('popup_recent');
+    openSettings.textContent = t('popup_settings');
+    recentEmpty.textContent = t('opt_hist_empty');
+    recentList.textContent = '';
+    const rows = Array.isArray(history) ? history.slice(0, 3) : [];
+    recentEmpty.hidden = rows.length > 0;
+    for (const entry of rows) {
+      const li = document.createElement('li');
+      const head = document.createElement('div');
+      head.className = 'r-head';
+      const host = document.createElement('span');
+      host.className = 'r-host';
+      host.textContent = entry.host || '–';
+      const time = document.createElement('span');
+      time.className = 'r-time';
+      time.textContent = formatTime(entry.ts);
+      head.append(host, time);
+      const rules = document.createElement('div');
+      rules.className = 'r-rules';
+      rules.textContent = (entry.rules || []).map(historyRuleName).join(', ');
+      const action = document.createElement('div');
+      action.className = 'r-action' + (entry.action === 'allowed' ? ' allowed' : '');
+      action.textContent = actionLabel(entry.action);
+      li.append(head, rules, action);
+      recentList.appendChild(li);
+    }
+  }
+  renderRecent();
+  openSettings.addEventListener('click', () => {
+    chrome.runtime.openOptionsPage();
+    window.close();
+  });
+
+  // Language change from the options page or new org language from the server
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[PG_ORG_LANG_KEY] && isSupportedLang(changes[PG_ORG_LANG_KEY].newValue)) {
-      orgLang = changes[PG_ORG_LANG_KEY].newValue;
-    }
     if (changes[PG_LANG_KEY]) setI18nLang(changes[PG_LANG_KEY].newValue);
-    if (changes[PG_ORG_LANG_KEY] || changes[PG_LANG_KEY]) renderAll();
+    if (changes[PG_HISTORY_KEY]) history = changes[PG_HISTORY_KEY].newValue || [];
+    const orgKeys = ['pg_policy', 'custom_rules', 'domain_rules'].filter(k => changes[k]);
+    for (const k of orgKeys) local[k] = changes[k].newValue;
+    if (orgKeys.length) {
+      readOrgState();
+      renderAll();
+      renderIdentity();
+    }
+    if (changes[PG_ORG_LANG_KEY] || changes[PG_LANG_KEY]) {
+      renderAll();
+      renderIdentity();
+    }
+    if (changes[PG_ORG_LANG_KEY] || changes[PG_LANG_KEY] || changes[PG_HISTORY_KEY]) renderRecent();
   });
+
+  // ── Identity permission ───────────────────────────────────────
+  // The organisation wants the profile e-mail (report_identity), but the optional
+  // identity permission is missing: only the user can grant it, from a click here.
+  const identityRow = document.getElementById('identity-row');
+  const identityText = document.getElementById('identity-text');
+  const identityAllow = document.getElementById('identity-allow');
+  const IDENTITY_PERMISSIONS = { permissions: ['identity', 'identity.email'] };
+
+  async function renderIdentity() {
+    if (!identityRow) return;
+    let needed = policy.report_identity === true && policy.reporting === true;
+    if (needed) {
+      try {
+        needed = !(await chrome.permissions.contains(IDENTITY_PERMISSIONS));
+      } catch {
+        needed = false;
+      }
+    }
+    identityText.textContent = t('identity_permission_needed');
+    identityAllow.textContent = t('identity_permission_allow');
+    identityRow.hidden = !needed;
+  }
+  identityAllow?.addEventListener('click', async () => {
+    try {
+      await chrome.permissions.request(IDENTITY_PERMISSIONS);
+    } catch {
+      /* dismissed */
+    }
+    renderIdentity();
+  });
+  renderIdentity();
 
   // ── Toggle ────────────────────────────────────────────────────
   toggle.addEventListener('change', () => {
+    if (locked) {
+      toggle.checked = true;
+      return;
+    }
     sync.enabled = toggle.checked;
     chrome.storage.sync.set({ enabled: toggle.checked });
     renderAll();

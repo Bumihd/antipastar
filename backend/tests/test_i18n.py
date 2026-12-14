@@ -19,20 +19,24 @@ LOCALES = APP_DIR / 'locales'
 
 # ── Accept-Language ───────────────────────────────────────────────
 
-@pytest.mark.parametrize('header,expected', [
-    (None, 'en'),
-    ('', 'en'),
-    ('de', 'de'),
-    ('de-DE,de;q=0.9,en;q=0.8', 'de'),
-    ('fr-CH, fr;q=0.9', 'fr'),
-    ('es-419', 'es'),
-    ('ja, zh;q=0.8', 'en'),
-    ('*', 'en'),
-    ('en;q=0.5, fr;q=0.9', 'fr'),
-    ('ja, es;q=0.3, de;q=0.2', 'es'),
-    ('fr;q=0, de;q=0.1', 'de'),
-    ('de;q=abc, fr;q=0.4', 'fr'),
-])
+
+@pytest.mark.parametrize(
+    'header,expected',
+    [
+        (None, 'en'),
+        ('', 'en'),
+        ('de', 'de'),
+        ('de-DE,de;q=0.9,en;q=0.8', 'de'),
+        ('fr-CH, fr;q=0.9', 'fr'),
+        ('es-419', 'es'),
+        ('ja, zh;q=0.8', 'en'),
+        ('*', 'en'),
+        ('en;q=0.5, fr;q=0.9', 'fr'),
+        ('ja, es;q=0.3, de;q=0.2', 'es'),
+        ('fr;q=0, de;q=0.1', 'de'),
+        ('de;q=abc, fr;q=0.4', 'fr'),
+    ],
+)
 def test_parse_accept_language(header, expected):
     assert parse_accept_language(header) == expected
 
@@ -45,13 +49,16 @@ def test_translate_fallbacks(monkeypatch):
     assert translate('errors.internal', 'es') == 'Internal server error.'
 
 
-@pytest.mark.parametrize('lang,expected', [
-    ('de', 'Nicht authentifiziert.'),
-    ('en', 'Not authenticated.'),
-    ('fr-FR,fr;q=0.9', 'Non authentifié.'),
-    ('es', 'No autenticado.'),
-    ('pt-BR', 'Not authenticated.'),
-])
+@pytest.mark.parametrize(
+    'lang,expected',
+    [
+        ('de', 'Nicht authentifiziert.'),
+        ('en', 'Not authenticated.'),
+        ('fr-FR,fr;q=0.9', 'Non authentifié.'),
+        ('es', 'No autenticado.'),
+        ('pt-BR', 'Not authenticated.'),
+    ],
+)
 def test_401_message_translated(client, lang, expected):
     r = client.get('/api/v1/auth/me', headers={'Accept-Language': lang})
     assert r.status_code == 401
@@ -67,13 +74,17 @@ def test_role_list_is_variable(client, make_user, login):
 
 def test_login_error_translated(client, make_user):
     user = make_user(UserRole.admin)
-    r = client.post('/api/v1/auth/login', headers={'Accept-Language': 'de'},
-                    json={'username': user.username, 'password': 'wrong-password'})
+    r = client.post(
+        '/api/v1/auth/login',
+        headers={'Accept-Language': 'de'},
+        json={'username': user.username, 'password': 'wrong-password'},
+    )
     assert r.status_code == 401
     assert r.json()['detail'] == 'Benutzername oder Passwort falsch.'
 
 
 # ── Meta + settings ───────────────────────────────────────────────
+
 
 def test_meta_public(client):
     r = client.get('/api/v1/meta')
@@ -125,6 +136,7 @@ def test_admin_settings_requires_auth(client):
 
 # ── Setup wizard ──────────────────────────────────────────────────
 
+
 def test_setup_settings_without_token_file(client):
     r = client.post('/api/v1/setup/settings', json={'token': TOKEN, 'default_lang': 'fr'})
     assert r.status_code == 403
@@ -145,6 +157,7 @@ def test_setup_settings_token_gated(client, token_file):  # noqa: F811
 
 # ── Extension ─────────────────────────────────────────────────────
 
+
 def test_config_includes_default_lang(client, api_key, make_user, login):
     raw, _key = api_key
     r = client.get('/api/v1/config', headers={'X-API-Key': raw})
@@ -156,8 +169,11 @@ def test_config_includes_default_lang(client, api_key, make_user, login):
 
 
 def _build_lang(client, headers, key_id, **extra):
-    r = client.post('/api/v1/admin/build-extension', headers=headers,
-                    json={'key_id': key_id, 'server_url': 'https://ps.example.com', **extra})
+    r = client.post(
+        '/api/v1/admin/build-extension',
+        headers=headers,
+        json={'key_id': key_id, 'server_url': 'https://ps.example.com', **extra},
+    )
     assert r.status_code == 200, r.text
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         config = zf.read('extension/config.js').decode()
@@ -177,12 +193,12 @@ def test_build_extension_lang(client, make_user, login):
     assert _build_lang(client, headers, base['id'], lang='es')[0] == 'es'
     assert _build_lang(client, headers, base['id'], lang=None)[0] == 'fr'
 
-    r = client.post('/api/v1/admin/build-extension', headers=headers,
-                    json={'key_id': base['id'], 'lang': 'it'})
+    r = client.post('/api/v1/admin/build-extension', headers=headers, json={'key_id': base['id'], 'lang': 'it'})
     assert r.status_code == 422
 
 
 # ── Catalogs ──────────────────────────────────────────────────────
+
 
 def _load(lang):
     return json.loads((LOCALES / f'{lang}.json').read_text(encoding='utf-8'))
@@ -218,8 +234,10 @@ def test_gettext_alias_not_shadowed():
     # A local binding of "_" (e.g. "a, _ = ...") would break _() in the whole function.
     for path in APP_DIR.rglob('*.py'):
         tree = ast.parse(path.read_text(encoding='utf-8'))
-        if not any(isinstance(n, ast.ImportFrom) and n.module == 'app.core.i18n'
-                   and any(a.name == '_' for a in n.names) for n in ast.walk(tree)):
+        if not any(
+            isinstance(n, ast.ImportFrom) and n.module == 'app.core.i18n' and any(a.name == '_' for a in n.names)
+            for n in ast.walk(tree)
+        ):
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id == '_' and isinstance(node.ctx, ast.Store):

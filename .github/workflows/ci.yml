@@ -26,10 +26,10 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://pastegate:pastegate@localhost:5432/pastegate_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install dependencies
@@ -62,10 +62,10 @@ jobs:
     name: Dashboard (typecheck + build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '26'
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
       - name: Install dependencies
@@ -81,14 +81,163 @@ jobs:
         working-directory: dashboard
         run: npm run build
 
+  lint:
+    name: Lint and formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: ruff
+        working-directory: backend
+        run: |
+          pip install "$(grep '^ruff==' requirements-dev.txt)"
+          ruff check . ../scripts/ci
+          ruff format --check . ../scripts/ci
+      - name: shellcheck (installer and scripts)
+        run: |
+          shellcheck --version
+          shellcheck -S warning install.sh uninstall.sh scripts/build-release.sh scripts/ci/*.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: ESLint and Prettier (dashboard, extension)
+        run: |
+          npm ci
+          npm run lint
+          npm run format:check
+
+  dashboard-smoke:
+    name: Dashboard (every role against the real backend)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pastegate
+          POSTGRES_PASSWORD: pastegate
+          POSTGRES_DB: pastegate_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pastegate"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pastegate:pastegate@localhost:5432/pastegate_test
+      SECRET_KEY: ci-only-secret-key-0000000000000000000000000000000000000000
+      HMAC_SALT: ci-only-hmac-salt-00000000000000000000000000000000000000000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            dashboard/package-lock.json
+            dashboard/tests/smoke/package-lock.json
+      - name: Install backend
+        run: pip install -r backend/requirements.txt
+      - name: Install Chromium
+        working-directory: dashboard/tests/smoke
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Smoke test
+        run: dashboard/tests/smoke/run.sh
+      - name: Server log
+        if: failure()
+        run: cat dashboard/tests/smoke/server.log
+
+  package:
+    name: Release package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build package
+        run: scripts/build-release.sh HEAD "$RUNNER_TEMP"
+      - name: Package contains the dashboard build of its version
+        working-directory: ${{ runner.temp }}
+        run: |
+          unzip -q pastegate-HEAD.zip
+          test -f pastegate/backend/static/index.html
+          version="$(node -p "require('./pastegate/dashboard/package.json').version")"
+          grep -q "\"version\": \"$version\"" pastegate/backend/static/build-info.json
+          test ! -e pastegate/dashboard/node_modules
+          test ! -e pastegate/docs/TASK.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/pastegate-HEAD.zip
+          retention-days: 3
+
+  install:
+    # install.sh on a fresh runner without Node.js. upgrade: the previous release with
+    # test data, then --update from the package of this commit. fresh: the package
+    # installed directly, setup wizard, events. Native and container runtimes.
+    name: Install ${{ matrix.mode }} (${{ matrix.runtime }}, ${{ matrix.os }})
+    needs: [package, backend, extension]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04 has Python 3.10: install.sh provides Python 3.13 with uv
+          - { os: ubuntu-22.04, runtime: native, mode: upgrade, expect_uv: 'yes' }
+          - { os: ubuntu-22.04, runtime: native, mode: fresh, expect_uv: 'yes' }
+          - { os: ubuntu-24.04, runtime: native, mode: upgrade, expect_uv: 'no' }
+          - { os: ubuntu-24.04, runtime: docker, mode: upgrade }
+          - { os: ubuntu-24.04, runtime: docker, mode: fresh }
+          - { os: ubuntu-24.04, runtime: podman, mode: upgrade }
+          - { os: ubuntu-24.04, runtime: podman, mode: fresh }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-package
+          path: ${{ runner.temp }}
+      - name: Tool versions
+        run: |
+          python3 --version; node --version || true
+          docker --version; docker compose version || true
+          podman --version || true; podman-compose --version || true
+      - name: Upgrade test
+        run: |
+          sudo PASTEGATE_THROWAWAY_HOST=yes PASTEGATE_EXPECT_UV=${{ matrix.expect_uv || '' }} \
+            bash scripts/ci/upgrade-test.sh ${{ matrix.runtime }} "$RUNNER_TEMP/pastegate-HEAD.zip" \
+            ${{ matrix.mode == 'fresh' && '--fresh' || '' }}
+      - name: Service log
+        if: failure()
+        run: |
+          # Job logs are public: values of secrets are masked, names stay
+          redact="$GITHUB_WORKSPACE/scripts/ci/redact.sed"
+          sudo journalctl -u pastegate --no-pager -n 200 2>&1 | sed -E -f "$redact" || true
+          cd /opt/pastegate 2>/dev/null || exit 0
+          case "${{ matrix.runtime }}" in
+            docker) sudo docker compose -f compose.yml logs --tail 200 2>&1 | sed -E -f "$redact" || true ;;
+            podman) sudo podman-compose -f compose.yml logs 2>&1 | sed -E -f "$redact" || true ;;
+          esac
+
   extension:
     name: Extension (tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '26'
       - name: Syntax check
         run: for f in extension/*.js extension/locales/*.js extension/popup/*.js; do node --check "$f"; done
       - name: Detection tests
@@ -100,10 +249,10 @@ jobs:
     name: Extension (browser tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '26'
           cache: npm
           cache-dependency-path: extension/tests/e2e/package-lock.json
       - name: Install
@@ -119,17 +268,24 @@ jobs:
     name: Dependency audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '26'
+      # pip-audit in the version pinned in requirements-dev.txt (kept current by Dependabot)
       - name: pip-audit
         run: |
-          pip install pip-audit
-          pip-audit -r backend/requirements.txt
-      - name: npm audit
+          pip install "$(grep '^pip-audit==' backend/requirements-dev.txt)"
+          pip-audit -r backend/requirements-dev.txt
+      - name: npm audit (dashboard)
         working-directory: dashboard
+        run: npm audit --audit-level=moderate
+      - name: npm audit (browser tests)
+        working-directory: extension/tests/e2e
+        run: npm audit --audit-level=moderate
+      - name: npm audit (dashboard smoke test)
+        working-directory: dashboard/tests/smoke
         run: npm audit --audit-level=moderate

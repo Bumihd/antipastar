@@ -14,16 +14,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.config import get_settings
+
 try:  # Python >= 3.11
-    from re import _constants as sre_c, _parser as sre_parse
+    from re import _constants as sre_c
+    from re import _parser as sre_parse
 except ImportError:  # pragma: no cover
     import sre_constants as sre_c
     import sre_parse
 
 KINDS = ('keywords', 'prefix', 'pattern', 'regex')
 
-# Time budget for the ReDoS test per sample string
-REGEX_BUDGET_MS = 100
+# The time budget per sample string is the setting custom_regex_budget_ms.
 # Hard upper limit for the whole check process (including interpreter startup)
 REGEX_CHECK_TIMEOUT_S = 3.0
 
@@ -39,19 +41,20 @@ class RuleError(ValueError):
 
 # ── Config schemas ────────────────────────────────────────────────
 
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
 
 class KeywordsConfig(_Strict):
-    words:          list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=50)
+    words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=50)
     case_sensitive: bool = False
-    whole_word:     bool = True
+    whole_word: bool = True
 
 
 class PrefixConfig(_Strict):
-    prefix:     str = Field(min_length=2, max_length=32)
-    charset:    Literal['alnum', 'hex', 'base64url', 'digits']
+    prefix: str = Field(min_length=2, max_length=32)
+    charset: Literal['alnum', 'hex', 'base64url', 'digits']
     min_length: int = Field(ge=4, le=128)
     max_length: int = Field(ge=4, le=256)
 
@@ -61,15 +64,15 @@ class PatternConfig(_Strict):
 
 
 class RegexConfig(_Strict):
-    pattern:        str = Field(min_length=1, max_length=512)
+    pattern: str = Field(min_length=1, max_length=512)
     case_sensitive: bool = True
 
 
 _SCHEMAS: dict[str, type[_Strict]] = {
     'keywords': KeywordsConfig,
-    'prefix':   PrefixConfig,
-    'pattern':  PatternConfig,
-    'regex':    RegexConfig,
+    'prefix': PrefixConfig,
+    'pattern': PatternConfig,
+    'regex': RegexConfig,
 }
 
 
@@ -147,17 +150,17 @@ def _is_word(ch: str) -> bool:
 
 
 _CHARSETS = {
-    'alnum':     '[A-Za-z0-9]',
-    'hex':       '[0-9a-fA-F]',
+    'alnum': '[A-Za-z0-9]',
+    'hex': '[0-9a-fA-F]',
     'base64url': '[A-Za-z0-9_-]',
-    'digits':    '[0-9]',
+    'digits': '[0-9]',
 }
 # What must not follow the token (otherwise it would match inside a longer token)
 _TAIL_GUARD = {
-    'alnum':     '(?![A-Za-z0-9_])',
-    'hex':       '(?![A-Za-z0-9_])',
+    'alnum': '(?![A-Za-z0-9_])',
+    'hex': '(?![A-Za-z0-9_])',
     'base64url': '(?![A-Za-z0-9_-])',
-    'digits':    '(?![A-Za-z0-9_])',
+    'digits': '(?![A-Za-z0-9_])',
 }
 _PLACEHOLDERS = {'#': '[0-9]', 'A': '[A-Z]', 'a': '[a-z]', '*': '[A-Za-z0-9]'}
 
@@ -188,8 +191,10 @@ def _compile_prefix(cfg: PrefixConfig) -> tuple[str, str]:
     if cfg.max_length < cfg.min_length:
         raise RuleError('custom_rules.max_below_min')
     head = r'\b' if _is_word(cfg.prefix[0]) else ''
-    return (f'{head}{js_escape(cfg.prefix)}{_CHARSETS[cfg.charset]}'
-            f'{{{cfg.min_length},{cfg.max_length}}}{_TAIL_GUARD[cfg.charset]}'), 'g'
+    return (
+        f'{head}{js_escape(cfg.prefix)}{_CHARSETS[cfg.charset]}'
+        f'{{{cfg.min_length},{cfg.max_length}}}{_TAIL_GUARD[cfg.charset]}'
+    ), 'g'
 
 
 def _compile_template(cfg: PatternConfig) -> tuple[str, str]:
@@ -233,6 +238,7 @@ def _compile_template(cfg: PatternConfig) -> tuple[str, str]:
 
 # ── Regex validation ──────────────────────────────────────────────
 
+
 def _scan_syntax(pattern: str) -> None:
     """Reject constructs that behave differently (or not at all) in JS, as well as backreferences."""
     i, in_class = 0, False
@@ -252,13 +258,13 @@ def _scan_syntax(pattern: str) -> None:
         elif ch == '[':
             in_class = True
             # "[]" / "[^]" mean something different in JS than in Python
-            rest = pattern[i + 1:]
+            rest = pattern[i + 1 :]
             if rest.startswith(']') or rest.startswith('^]'):
                 raise RuleError('custom_rules.regex_unsupported', construct='[]')
             if rest.startswith('^'):
                 i += 1
         elif ch == '(' and pattern.startswith('(?', i):
-            ext = pattern[i + 2:i + 4]
+            ext = pattern[i + 2 : i + 4]
             if ext[:1] in (':', '=', '!') or ext in ('<=', '<!'):
                 pass
             elif ext[:1] == 'P' and pattern.startswith('(?P=', i):
@@ -276,7 +282,7 @@ _REPEATS = {sre_c.MAX_REPEAT, sre_c.MIN_REPEAT}
 _ALL = frozenset(range(257))  # 256 = any non-Latin-1 character
 _CATEGORY_SETS = {
     sre_c.CATEGORY_DIGIT: frozenset(range(48, 58)),
-    sre_c.CATEGORY_WORD:  frozenset(ord(c) for c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'),
+    sre_c.CATEGORY_WORD: frozenset(ord(c) for c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'),
     sre_c.CATEGORY_SPACE: frozenset(ord(c) for c in ' \t\n\r\f\v'),
 }
 
@@ -407,7 +413,7 @@ def _groups(pattern: str) -> list[tuple[int, int, list[int], int]]:
             stack[-1][1].append(i)
         elif ch == ')' and stack:
             start, bars = stack.pop()
-            q = re.match(r'[*+]|\{(\d+)(,(\d*))?\}', pattern[i + 1:])
+            q = re.match(r'[*+]|\{(\d+)(,(\d*))?\}', pattern[i + 1 :])
             if not q:
                 hi = 1
             elif q.group(0) in '*+':
@@ -425,7 +431,7 @@ def _alternatives_overlap(pattern: str, start: int, end: int, bars: list[int], f
     bounds = [start - 1] + bars + [end]
     firsts, nullable = [], 0
     for x in range(len(bounds) - 1):
-        tree = list(sre_parse.parse(pattern[bounds[x] + 1:bounds[x + 1]], flags))
+        tree = list(sre_parse.parse(pattern[bounds[x] + 1 : bounds[x + 1]], flags))
         nullable += _nullable(tree)
         first = _first_set(tree)
         firsts.append(_fold(first) if flags & re.IGNORECASE else first)
@@ -441,8 +447,7 @@ def _check_alternations(pattern: str, flags: int) -> None:
         if not (hi == sre_c.MAXREPEAT or hi > 16):
             continue
         for s2, e2, bars2, _hi2 in groups:
-            if bars2 and start <= s2 and e2 <= end and \
-                    _alternatives_overlap(pattern, s2, e2, bars2, flags):
+            if bars2 and start <= s2 and e2 <= end and _alternatives_overlap(pattern, s2, e2, bars2, flags):
                 raise RuleError('custom_rules.regex_ambiguous_alternation')
 
 
@@ -457,9 +462,18 @@ def _check_tree(seq) -> None:
             if _unbounded(av[1]) or av[1] > 16:
                 if _has_variable_repeat(inner) or _nullable(inner):
                     raise RuleError('custom_rules.regex_nested_quantifier')
-        if op not in _REPEATS | {sre_c.SUBPATTERN, sre_c.BRANCH, sre_c.ASSERT, sre_c.ASSERT_NOT,
-                                 sre_c.LITERAL, sre_c.NOT_LITERAL, sre_c.IN, sre_c.ANY, sre_c.AT,
-                                 sre_c.CATEGORY}:
+        if op not in _REPEATS | {
+            sre_c.SUBPATTERN,
+            sre_c.BRANCH,
+            sre_c.ASSERT,
+            sre_c.ASSERT_NOT,
+            sre_c.LITERAL,
+            sre_c.NOT_LITERAL,
+            sre_c.IN,
+            sre_c.ANY,
+            sre_c.AT,
+            sre_c.CATEGORY,
+        }:
             raise RuleError('custom_rules.regex_unsupported', construct=str(op))
         for child in _children(op, av):
             _check_tree(child)
@@ -476,7 +490,7 @@ def _literal_chars(seq, acc: set[str]) -> None:
 # Runs in a separate interpreter: hard time limit independent of the thread
 # (signals do not work in FastAPI's thread pool), and a hanging regex run
 # does not block a worker.
-_TIMING_SCRIPT = r'''
+_TIMING_SCRIPT = r"""
 import json, re, signal, sys, time
 data = json.load(sys.stdin)
 rx = re.compile(data["pattern"], data["flags"])
@@ -501,28 +515,39 @@ for s in data["samples"]:
     if worst > data["budget"]:
         break
 print(worst)
-'''
+"""
 
 
 def _adversarial_samples(tree) -> list[str]:
     chars: set[str] = set()
     _literal_chars(tree, chars)
-    base = ['a' * 5000 + '!', 'A' * 5000 + '!', '1' * 5000 + '!', ' ' * 5000 + '!',
-            'aA1_-.' * 833 + '!', 'a' * 2500 + '1' * 2500 + '!']
+    base = [
+        'a' * 5000 + '!',
+        'A' * 5000 + '!',
+        '1' * 5000 + '!',
+        ' ' * 5000 + '!',
+        'aA1_-.' * 833 + '!',
+        'a' * 2500 + '1' * 2500 + '!',
+    ]
     base += [c * 5000 + '\x00' for c in sorted(chars)[:12]]
     return base
 
 
 def _check_timing(pattern: str, flags: int, tree) -> None:
-    payload = json.dumps({'pattern': pattern, 'flags': flags, 'budget': REGEX_BUDGET_MS,
-                          'samples': _adversarial_samples(tree)})
+    budget = get_settings().custom_regex_budget_ms
+    payload = json.dumps({'pattern': pattern, 'flags': flags, 'budget': budget, 'samples': _adversarial_samples(tree)})
     try:
-        proc = subprocess.run([sys.executable, '-I', '-S', '-c', _TIMING_SCRIPT], input=payload,
-                              capture_output=True, text=True, timeout=REGEX_CHECK_TIMEOUT_S)
+        proc = subprocess.run(
+            [sys.executable, '-I', '-S', '-c', _TIMING_SCRIPT],
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=REGEX_CHECK_TIMEOUT_S,
+        )
         worst = float(proc.stdout.strip())
     except (subprocess.TimeoutExpired, ValueError):
         raise RuleError('custom_rules.regex_too_slow') from None
-    if worst > REGEX_BUDGET_MS:
+    if worst > budget:
         raise RuleError('custom_rules.regex_too_slow')
 
 
@@ -551,11 +576,12 @@ def _compile_regex(cfg: RegexConfig, check_safety: bool) -> tuple[str, str]:
 
 # ── Entry point ───────────────────────────────────────────────────
 
+
 @dataclass
 class CompiledRule:
     pattern: str
-    flags:   str
-    config:  dict
+    flags: str
+    config: dict
 
 
 def compile_rule(kind: Any, config: Any, check_safety: bool = True) -> CompiledRule:
@@ -572,7 +598,7 @@ def compile_rule(kind: Any, config: Any, check_safety: bool = True) -> CompiledR
 
     # Cross-check with Python re (same semantics as JS for the generated subset)
     try:
-        re.compile(pattern, re.ASCII | (re.IGNORECASE if 'i' in flags else 0))
+        python_regex(pattern, flags)
     except re.error as exc:  # pragma: no cover – would be a bug in the compiler above
         raise RuleError('custom_rules.regex_invalid', error=str(exc)) from None
     return CompiledRule(pattern=pattern, flags=flags, config=cfg.model_dump())

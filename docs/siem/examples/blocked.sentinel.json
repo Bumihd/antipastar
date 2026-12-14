@@ -1,0 +1,28 @@
+{
+  "TimeGenerated": "2026-12-11T09:43:00Z",
+  "EventId": "b3e8d0f4-1c6a-4f59-8a27-5e9c4d2b7a10",
+  "SchemaVersion": "1.0",
+  "Action": "blocked",
+  "Severity": "critical",
+  "SeverityLevel": 4,
+  "RuleId": "aws_access_key",
+  "Domain": "gist.github.com",
+  "DeviceHash": "b5facd81c7ac2efc96d7bf09d33c7aff9e3bea9ebd236db28a074d55437f62cd",
+  "UrlHash": "b7dd251dbffebcfb3cdac7db60777827fc796440394e1ecd5de98714118677dc",
+  "Findings": [
+    {
+      "rule_id": "custom_3f9a2c1e",
+      "severity": "high"
+    },
+    {
+      "rule_id": "aws_access_key",
+      "severity": "critical"
+    },
+    {
+      "rule_id": "aws_secret_key",
+      "severity": "critical"
+    }
+  ],
+  "ReceivedAt": "2026-12-11T09:43:05.104000Z",
+  "PastegateVersion": "0.2.0"
+}

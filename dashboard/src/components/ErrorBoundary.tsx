@@ -8,9 +8,7 @@ import { Btn } from './ui/Card'
  * set by the LangProvider → browser language.
  */
 function currentLang(): Lang {
-  return getStoredLang()
-    ?? matchLang(document.documentElement.getAttribute('lang'))
-    ?? browserLang()
+  return getStoredLang() ?? matchLang(document.documentElement.getAttribute('lang')) ?? browserLang()
 }
 
 interface Props {
@@ -39,7 +37,6 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     // Production: send to external logging (Sentry etc.) — console only here
-    // eslint-disable-next-line no-console
     console.error('Pastegate UI crash:', error, info.componentStack)
   }
 
@@ -56,15 +53,26 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
     const t = makeT(currentLang())
     return (
-      <div style={{
-        minHeight: '100vh', display: 'flex', alignItems: 'center',
-        justifyContent: 'center', padding: 40, background: 'var(--bg-canvas)',
-      }}>
-        <div style={{
-          maxWidth: 480, padding: 24, background: 'var(--bg-surface)',
-          border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)',
-          textAlign: 'center',
-        }}>
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 40,
+          background: 'var(--bg-canvas)',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 480,
+            padding: 24,
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-lg)',
+            textAlign: 'center',
+          }}
+        >
           <h1 style={{ fontSize: 16, fontWeight: 500, marginBottom: 8, color: 'var(--text)' }}>
             {t('error_boundary_title')}
           </h1>
@@ -72,14 +80,25 @@ export class ErrorBoundary extends React.Component<Props, State> {
             {t('error_boundary_text')}
           </p>
           {this.state.error && (
-            <pre style={{
-              fontSize: 11, background: 'var(--bg-elevated)', padding: 12,
-              borderRadius: 'var(--radius)', marginBottom: 20, overflowX: 'auto',
-              color: 'var(--sev-critical)', textAlign: 'left',
-            }}>{this.state.error.message}</pre>
+            <pre
+              style={{
+                fontSize: 11,
+                background: 'var(--bg-elevated)',
+                padding: 12,
+                borderRadius: 'var(--radius)',
+                marginBottom: 20,
+                overflowX: 'auto',
+                color: 'var(--sev-critical)',
+                textAlign: 'left',
+              }}
+            >
+              {this.state.error.message}
+            </pre>
           )}
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
-            <Btn variant="secondary" onClick={this.reset}>{t('error_boundary_retry')}</Btn>
+            <Btn variant="secondary" onClick={this.reset}>
+              {t('error_boundary_retry')}
+            </Btn>
             <Btn onClick={this.reload}>{t('error_boundary_reload')}</Btn>
           </div>
         </div>

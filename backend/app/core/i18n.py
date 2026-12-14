@@ -22,7 +22,7 @@ request_lang: ContextVar[str] = ContextVar('request_lang', default=FALLBACK_LANG
 def catalog(lang: str) -> dict[str, str]:
     path = os.path.join(_LOCALES_DIR, f'{lang}.json')
     try:
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}

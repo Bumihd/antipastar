@@ -1,12 +1,11 @@
 # app/api/auth.py
 
-from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from datetime import UTC, datetime, timedelta
 
 import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.setup import clear_token_after_login, complete_on_admin_login
@@ -21,9 +20,9 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models.models import AuditLog, RevokedToken, User, UserRole
+from app.models.models import AuditLog, RevokedToken, User
 
-router   = APIRouter(prefix='/api/v1/auth', tags=['auth'])
+router = APIRouter(prefix='/api/v1/auth', tags=['auth'])
 settings = get_settings()
 
 # ── TOTP brute-force protection ───────────────────────────────────
@@ -35,7 +34,7 @@ TOTP_LOCKOUT_SECONDS = 900  # 15 minutes
 def _check_totp_lockout(db: Session, user: User) -> None:
     if not user.totp_locked_until:
         return
-    remaining = (user.totp_locked_until - datetime.now(timezone.utc)).total_seconds()
+    remaining = (user.totp_locked_until - datetime.now(UTC)).total_seconds()
     if remaining > 0:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -56,9 +55,9 @@ def _record_totp_failure(db: Session, user: User) -> None:
     ).scalar_one()
     if fails >= TOTP_MAX_ATTEMPTS:
         db.execute(
-            update(User).where(User.id == user.id).values(
-                totp_locked_until=datetime.now(timezone.utc) + timedelta(seconds=TOTP_LOCKOUT_SECONDS)
-            )
+            update(User)
+            .where(User.id == user.id)
+            .values(totp_locked_until=datetime.now(UTC) + timedelta(seconds=TOTP_LOCKOUT_SECONDS))
         )
     db.commit()
 
@@ -71,16 +70,17 @@ def _reset_totp_failures(db: Session, user: User) -> None:
 
 # ── Schemas ───────────────────────────────────────────────────────
 
+
 class LoginRequest(BaseModel):
-    username:  str      = Field(max_length=64)
-    password:  str      = Field(max_length=256)
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
     totp_code: str | None = Field(default=None, max_length=6)
 
 
 class LoginResponse(BaseModel):
-    access_token:  str
-    token_type:    str  = 'bearer'
-    role:          str
+    access_token: str
+    token_type: str = 'bearer'
+    role: str
     totp_required: bool = False
 
 
@@ -90,16 +90,15 @@ class TotpConfirmRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(max_length=256)
-    new_password:     str = Field(min_length=12, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────
 
+
 @router.post('/login', response_model=LoginResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    user = db.scalar(
-        select(User).where(User.username == body.username, User.is_active == True)
-    )
+    user = db.scalar(select(User).where(User.username == body.username, User.is_active == True))
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -132,12 +131,14 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
             )
         _reset_totp_failures(db, user)
 
-    user.last_login = datetime.now(timezone.utc)
-    db.add(AuditLog(
-        actor_id=user.id,
-        action='login',
-        ip_address=request.client.host if request.client else None,
-    ))
+    user.last_login = datetime.now(UTC)
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action='login',
+            ip_address=request.client.host if request.client else None,
+        )
+    )
     complete_on_admin_login(db, user)
     db.commit()
     clear_token_after_login(db)
@@ -149,8 +150,8 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
 @router.post('/logout', status_code=status.HTTP_204_NO_CONTENT)
 def logout(
     request: Request,
-    db:   Session = Depends(get_db),
-    user: User    = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     """Revoke the current JWT server-side (jti in revoked_tokens)."""
     auth_header = request.headers.get('Authorization', '')
@@ -158,17 +159,17 @@ def logout(
     if token:
         _sub, jti = decode_access_token(token)
         if jti:
-            expires_at = datetime.now(timezone.utc) + timedelta(
-                minutes=settings.access_token_expire_minutes
-            )
+            expires_at = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
             # Ignore duplicate inserts (on repeated logout clicks)
             existing = db.scalar(select(RevokedToken).where(RevokedToken.jti == jti))
             if not existing:
-                db.add(RevokedToken(
-                    jti=jti,
-                    user_id=user.id,
-                    expires_at=expires_at,
-                ))
+                db.add(
+                    RevokedToken(
+                        jti=jti,
+                        user_id=user.id,
+                        expires_at=expires_at,
+                    )
+                )
                 db.commit()
 
 
@@ -176,8 +177,8 @@ def logout(
 def change_password(
     body: ChangePasswordRequest,
     request: Request,
-    db:   Session = Depends(get_db),
-    user: User    = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_('auth.current_password_wrong'))
@@ -188,44 +189,45 @@ def change_password(
     if token:
         _sub, jti = decode_access_token(token)
         if jti:
-            expires_at = datetime.now(timezone.utc) + timedelta(
-                minutes=settings.access_token_expire_minutes
-            )
+            expires_at = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
             existing = db.scalar(select(RevokedToken).where(RevokedToken.jti == jti))
             if not existing:
                 db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
 
     user.password_hash = hash_password(body.new_password)
-    db.add(AuditLog(
-        actor_id=user.id,
-        action='change_password',
-        ip_address=request.client.host if request.client else None,
-    ))
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action='change_password',
+            ip_address=request.client.host if request.client else None,
+        )
+    )
     db.commit()
 
 
 @router.get('/me')
 def me(user: User = Depends(get_current_user)):
     return {
-        'username':     user.username,
-        'email':        user.email,
-        'role':         user.role.value,
+        'username': user.username,
+        'email': user.email,
+        'role': user.role.value,
         'totp_enabled': user.totp_enabled,
     }
 
 
 # ── TOTP Setup ────────────────────────────────────────────────────
 
+
 @router.post('/totp/setup')
 def totp_setup(
-    db:   Session = Depends(get_db),
-    user: User    = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     """Generate a new TOTP secret and return it."""
     secret = pyotp.random_base32()
-    totp   = pyotp.TOTP(secret)
+    totp = pyotp.TOTP(secret)
     qr_uri = totp.provisioning_uri(name=user.email, issuer_name='Pastegate')
-    user.totp_secret  = secret
+    user.totp_secret = secret
     user.totp_enabled = False
     db.commit()
     return {'secret': secret, 'qr_uri': qr_uri, 'qr_image': totp_qr_data_uri(qr_uri)}
@@ -234,8 +236,8 @@ def totp_setup(
 @router.post('/totp/confirm')
 def totp_confirm(
     body: TotpConfirmRequest,
-    db:   Session = Depends(get_db),
-    user: User    = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     """Confirm the TOTP secret with the first code."""
     if not user.totp_secret:

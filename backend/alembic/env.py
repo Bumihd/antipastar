@@ -1,14 +1,17 @@
-from logging.config import fileConfig
-from sqlalchemy import engine_from_config, pool
-from alembic import context
 import os
 import sys
+from logging.config import fileConfig
+
+from sqlalchemy import engine_from_config, pool
+
+from alembic import context
 
 # Add the backend directory to sys.path so "app.*" is importable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.config import get_settings
 from app.core.database import Base
+
 # Import models so Base.metadata is complete
 from app.models.models import *  # noqa: F401, F403
 
@@ -25,8 +28,10 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     url = config.get_main_option('sqlalchemy.url')
     context.configure(
-        url=url, target_metadata=target_metadata,
-        literal_binds=True, dialect_opts={'paramstyle': 'named'},
+        url=url,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        dialect_opts={'paramstyle': 'named'},
     )
     with context.begin_transaction():
         context.run_migrations()

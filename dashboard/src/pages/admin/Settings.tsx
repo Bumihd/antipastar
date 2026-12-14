@@ -9,18 +9,22 @@ import { LanguageSelect } from '../../components/ui/LanguageSelect'
 export default function Settings() {
   const { t, applyOrgLang } = useLang()
   const [retention, setRetention] = useState('90')
-  const [saved, setSaved]         = useState(false)
+  const [saved, setSaved] = useState(false)
 
   // Organization language (server setting, admin)
-  const [orgLang,       setOrgLang]       = useState<Lang>(FALLBACK_LANG)
-  const [orgLangSaved,  setOrgLangSaved]  = useState<Lang | null>(null)
-  const [orgLangBusy,   setOrgLangBusy]   = useState(false)
-  const [orgLangMsg,    setOrgLangMsg]    = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [orgLang, setOrgLang] = useState<Lang>(FALLBACK_LANG)
+  const [orgLangSaved, setOrgLangSaved] = useState<Lang | null>(null)
+  const [orgLangBusy, setOrgLangBusy] = useState(false)
+  const [orgLangMsg, setOrgLangMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
-    orgSettings.get()
+    orgSettings
+      .get()
       .then(s => {
-        if (isLang(s.default_lang)) { setOrgLang(s.default_lang); setOrgLangSaved(s.default_lang) }
+        if (isLang(s.default_lang)) {
+          setOrgLang(s.default_lang)
+          setOrgLangSaved(s.default_lang)
+        }
       })
       .catch(() => setOrgLangMsg({ type: 'error', text: t('settings_org_lang_load_failed') }))
   }, [])
@@ -43,21 +47,24 @@ export default function Settings() {
   }
 
   // Azure SSO
-  const [azureEnabled,  setAzureEnabled]  = useState(false)
-  const [azureTenant,   setAzureTenant]   = useState('')
+  const [azureEnabled, setAzureEnabled] = useState(false)
+  const [azureTenant, setAzureTenant] = useState('')
   const [azureClientId, setAzureClientId] = useState('')
-  const [azureSecret,   setAzureSecret]   = useState('')
+  const [azureSecret, setAzureSecret] = useState('')
 
   // LDAP
-  const [ldapEnabled,   setLdapEnabled]   = useState(false)
-  const [ldapHost,      setLdapHost]      = useState('')
-  const [ldapPort,      setLdapPort]      = useState('636')
-  const [ldapBaseDn,    setLdapBaseDn]    = useState('')
-  const [ldapBindDn,    setLdapBindDn]    = useState('')
-  const [ldapBindPw,    setLdapBindPw]    = useState('')
-  const [ldapUserAttr,  setLdapUserAttr]  = useState('sAMAccountName')
+  const [ldapEnabled, setLdapEnabled] = useState(false)
+  const [ldapHost, setLdapHost] = useState('')
+  const [ldapPort, setLdapPort] = useState('636')
+  const [ldapBaseDn, setLdapBaseDn] = useState('')
+  const [ldapBindDn, setLdapBindDn] = useState('')
+  const [ldapBindPw, setLdapBindPw] = useState('')
+  const [ldapUserAttr, setLdapUserAttr] = useState('sAMAccountName')
 
-  const save = () => { setSaved(true); setTimeout(() => setSaved(false), 2000) }
+  const save = () => {
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2000)
+  }
 
   return (
     <div style={{ maxWidth: 640 }}>
@@ -66,11 +73,22 @@ export default function Settings() {
       {/* Organization language */}
       <Card title={t('settings_org_lang')} style={cardGap}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <LanguageSelect value={orgLang} onChange={l => { setOrgLang(l); setOrgLangMsg(null) }}
-            label={t('settings_org_lang')} style={{ minWidth: 180, padding: '8px 10px', fontSize: 13 }} />
-          <Btn size="sm" onClick={saveOrgLang}
-            disabled={orgLangBusy || orgLangSaved === null || orgLang === orgLangSaved}>
-            <Save size={13} />{orgLangBusy ? '…' : t('save')}
+          <LanguageSelect
+            value={orgLang}
+            onChange={l => {
+              setOrgLang(l)
+              setOrgLangMsg(null)
+            }}
+            label={t('settings_org_lang')}
+            style={{ minWidth: 180, padding: '8px 10px', fontSize: 13 }}
+          />
+          <Btn
+            size="sm"
+            onClick={saveOrgLang}
+            disabled={orgLangBusy || orgLangSaved === null || orgLang === orgLangSaved}
+          >
+            <Save size={13} />
+            {orgLangBusy ? '…' : t('save')}
           </Btn>
         </div>
         <p style={hint}>{t('settings_org_lang_hint')}</p>
@@ -84,8 +102,14 @@ export default function Settings() {
       {/* Data retention */}
       <Card title={t('settings_section_data')} style={cardGap}>
         <Field label={t('settings_retention')}>
-          <input style={inp} type="number" min="7" max="730"
-            value={retention} onChange={e => setRetention(e.target.value)} />
+          <input
+            style={inp}
+            type="number"
+            min="7"
+            max="730"
+            value={retention}
+            onChange={e => setRetention(e.target.value)}
+          />
         </Field>
         <p style={hint}>{t('settings_retention_hint')}</p>
       </Card>
@@ -101,29 +125,37 @@ export default function Settings() {
         {azureEnabled && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Field label={t('settings_tenant_id')}>
-              <input style={inp} value={azureTenant}
+              <input
+                style={inp}
+                value={azureTenant}
                 onChange={e => setAzureTenant(e.target.value)}
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              />
             </Field>
             <Field label={t('settings_client_id')}>
-              <input style={inp} value={azureClientId}
+              <input
+                style={inp}
+                value={azureClientId}
                 onChange={e => setAzureClientId(e.target.value)}
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              />
             </Field>
             <Field label={t('settings_client_secret')}>
-              <input style={inp} type="password" value={azureSecret}
+              <input
+                style={inp}
+                type="password"
+                value={azureSecret}
                 onChange={e => setAzureSecret(e.target.value)}
-                placeholder="••••••••••••••••" />
+                placeholder="••••••••••••••••"
+              />
             </Field>
             <Alert type="warning">
               {t('settings_redirect_uri')}{' '}
-              <code style={{ color: 'var(--text)' }}>
-                {window.location.origin}/api/v1/auth/azure/callback
-              </code>
+              <code style={{ color: 'var(--text)' }}>{window.location.origin}/api/v1/auth/azure/callback</code>
             </Alert>
             <p style={hint}>
-              {t('settings_azure_rolemap')} <code>pastegate-itsec</code>, <code>pastegate-admin</code>,
-              {' '}<code>pastegate-management</code>, <code>pastegate-dataprivacy</code>.
+              {t('settings_azure_rolemap')} <code>pastegate-itsec</code>, <code>pastegate-admin</code>,{' '}
+              <code>pastegate-management</code>, <code>pastegate-dataprivacy</code>.
             </p>
           </div>
         )}
@@ -141,38 +173,47 @@ export default function Settings() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr', gap: 10 }}>
               <Field label={t('settings_ldap_host')}>
-                <input style={inp} value={ldapHost}
+                <input
+                  style={inp}
+                  value={ldapHost}
                   onChange={e => setLdapHost(e.target.value)}
-                  placeholder="ldaps://dc.example.com" />
+                  placeholder="ldaps://dc.example.com"
+                />
               </Field>
               <Field label={t('settings_ldap_port')}>
-                <input style={inp} value={ldapPort}
-                  onChange={e => setLdapPort(e.target.value)}
-                  placeholder="636" />
+                <input style={inp} value={ldapPort} onChange={e => setLdapPort(e.target.value)} placeholder="636" />
               </Field>
             </div>
             <Field label={t('settings_ldap_base_dn')}>
-              <input style={inp} value={ldapBaseDn}
+              <input
+                style={inp}
+                value={ldapBaseDn}
                 onChange={e => setLdapBaseDn(e.target.value)}
-                placeholder="DC=example,DC=com" />
+                placeholder="DC=example,DC=com"
+              />
             </Field>
             <Field label={t('settings_ldap_bind_dn')}>
-              <input style={inp} value={ldapBindDn}
+              <input
+                style={inp}
+                value={ldapBindDn}
                 onChange={e => setLdapBindDn(e.target.value)}
-                placeholder="CN=pastegate,OU=ServiceAccounts,DC=example,DC=com" />
+                placeholder="CN=pastegate,OU=ServiceAccounts,DC=example,DC=com"
+              />
             </Field>
             <Field label={t('settings_ldap_bind_pass')}>
-              <input style={inp} type="password" value={ldapBindPw}
-                onChange={e => setLdapBindPw(e.target.value)} />
+              <input style={inp} type="password" value={ldapBindPw} onChange={e => setLdapBindPw(e.target.value)} />
             </Field>
             <Field label={t('settings_ldap_user_attr')}>
-              <input style={inp} value={ldapUserAttr}
+              <input
+                style={inp}
+                value={ldapUserAttr}
                 onChange={e => setLdapUserAttr(e.target.value)}
-                placeholder="sAMAccountName" />
+                placeholder="sAMAccountName"
+              />
             </Field>
             <p style={hint}>
-              {t('settings_ldap_rolemap_pre')} <code>pastegate-itsec</code>,
-              {' '}<code>pastegate-admin</code> {t('settings_ldap_rolemap_post')}
+              {t('settings_ldap_rolemap_pre')} <code>pastegate-itsec</code>, <code>pastegate-admin</code>{' '}
+              {t('settings_ldap_rolemap_post')}
             </p>
             <Alert type="warning">{t('settings_ldap_phase2')}</Alert>
           </div>
@@ -184,11 +225,18 @@ export default function Settings() {
         {[
           { label: t('settings_info_version'), value: `Pastegate v${__APP_VERSION__}` },
           { label: t('settings_info_api'), value: '/api/v1' },
-          { label: t('settings_info_license'), value: 'Open Source (MIT)' },
+          { label: t('settings_info_license'), value: 'Apache-2.0' },
           { label: t('settings_info_server_url'), value: window.location.origin },
         ].map(r => (
-          <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between',
-            padding: '8px 0', borderBottom: '1px solid var(--bg-elevated)' }}>
+          <div
+            key={r.label}
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              padding: '8px 0',
+              borderBottom: '1px solid var(--bg-elevated)',
+            }}
+          >
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.label}</span>
             <span style={{ fontSize: 12, color: 'var(--text)', fontFamily: 'monospace' }}>{r.value}</span>
           </div>
@@ -206,8 +254,7 @@ export default function Settings() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label style={{ display:'block', fontSize:12, color:'var(--text-muted)',
-        marginBottom:6 }}>{label}</label>
+      <label style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>{label}</label>
       {children}
     </div>
   )
@@ -215,28 +262,55 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <button type="button" role="switch" aria-checked={value} aria-label={label}
-      onClick={() => onChange(!value)} style={{
-      width:36, height:20, borderRadius:10, cursor:'pointer', position:'relative', padding:0,
-      background: value ? 'var(--accent-dim)' : 'var(--bg-elevated)',
-      border:`1px solid ${value ? 'var(--accent-border)' : 'var(--border)'}`,
-      transition:'all .2s', flexShrink:0,
-    }}>
-      <span style={{
-        position:'absolute', top:2, left: value ? 16 : 2,
-        width:14, height:14, borderRadius:'50%', transition:'left .2s',
-        background: value ? 'var(--accent)' : 'var(--text-muted)',
-      }} />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      aria-label={label}
+      onClick={() => onChange(!value)}
+      style={{
+        width: 36,
+        height: 20,
+        borderRadius: 10,
+        cursor: 'pointer',
+        position: 'relative',
+        padding: 0,
+        background: value ? 'var(--accent-dim)' : 'var(--bg-elevated)',
+        border: `1px solid ${value ? 'var(--accent-border)' : 'var(--border)'}`,
+        transition: 'all .2s',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          position: 'absolute',
+          top: 2,
+          left: value ? 16 : 2,
+          width: 14,
+          height: 14,
+          borderRadius: '50%',
+          transition: 'left .2s',
+          background: value ? 'var(--accent)' : 'var(--text-muted)',
+        }}
+      />
     </button>
   )
 }
 
 const cardGap: React.CSSProperties = { marginBottom: 16 }
 const inp: React.CSSProperties = {
-  width:'100%', padding:'8px 12px', background:'var(--bg-elevated)',
-  border:'1px solid var(--border)', borderRadius:'var(--radius)',
-  color:'var(--text)', fontSize:13, fontFamily:'inherit',
+  width: '100%',
+  padding: '8px 12px',
+  background: 'var(--bg-elevated)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius)',
+  color: 'var(--text)',
+  fontSize: 13,
+  fontFamily: 'inherit',
 }
 const hint: React.CSSProperties = {
-  fontSize:11, color:'var(--text-hint)', marginTop:6, lineHeight:1.6,
+  fontSize: 11,
+  color: 'var(--text-hint)',
+  marginTop: 6,
+  lineHeight: 1.6,
 }

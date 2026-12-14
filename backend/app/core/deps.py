@@ -1,18 +1,17 @@
 # app/core/deps.py
 # FastAPI dependencies for auth and RBAC
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import ratelimit
 from app.core.database import get_db
 from app.core.i18n import _
-from app.core import ratelimit
 from app.core.security import ACCESS_TOKEN_PREFIX, decode_access_token, hash_api_key
 from app.models.models import AccessToken, ApiKey, User, UserRole
 
@@ -29,14 +28,12 @@ def get_api_key(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_('auth.api_key_missing'))
 
     key_hash = hash_api_key(key)
-    api_key = db.scalar(
-        select(ApiKey).where(ApiKey.key_hash == key_hash, ApiKey.is_active == True)
-    )
+    api_key = db.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash, ApiKey.is_active == True))
     if not api_key:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_('auth.api_key_invalid'))
 
     # update last_used
-    api_key.last_used = datetime.now(timezone.utc)
+    api_key.last_used = datetime.now(UTC)
     db.commit()
 
     return api_key
@@ -60,6 +57,7 @@ def get_current_user(
 
     # Revocation check
     from app.models.models import RevokedToken
+
     if jti:
         revoked = db.scalar(select(RevokedToken).where(RevokedToken.jti == jti))
         if revoked:
@@ -86,11 +84,13 @@ def get_data_user(
     if not credentials or not credentials.credentials.startswith(ACCESS_TOKEN_PREFIX):
         return get_current_user(credentials, db)
 
-    now = datetime.now(timezone.utc)
-    token = db.scalar(select(AccessToken).where(
-        AccessToken.token_hash == hash_api_key(credentials.credentials),
-        AccessToken.is_active == True,  # noqa: E712
-    ))
+    now = datetime.now(UTC)
+    token = db.scalar(
+        select(AccessToken).where(
+            AccessToken.token_hash == hash_api_key(credentials.credentials),
+            AccessToken.is_active == True,  # noqa: E712
+        )
+    )
     if not token or (token.expires_at and token.expires_at <= now) or not token.user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_('auth.token_invalid'))
 
@@ -107,8 +107,10 @@ def get_data_user(
 
 # ── Role guards ───────────────────────────────────────────────────
 
+
 def require_roles(*roles: UserRole):
     """Dependency factory: only allows users with one of the given roles."""
+
     def _check(user: User = Depends(get_current_user)) -> User:
         if user.role not in roles:
             raise HTTPException(
@@ -116,12 +118,13 @@ def require_roles(*roles: UserRole):
                 detail=_('auth.forbidden_role', roles=', '.join(r.value for r in roles)),
             )
         return user
+
     return _check
 
 
 # Predefined guards
-RequireITSec      = Depends(require_roles(UserRole.itsec, UserRole.infosec))
-RequireAdmin      = Depends(require_roles(UserRole.admin))
+RequireITSec = Depends(require_roles(UserRole.itsec, UserRole.infosec))
+RequireAdmin = Depends(require_roles(UserRole.admin))
 RequireManagement = Depends(require_roles(UserRole.management, UserRole.itsec, UserRole.infosec))
-RequirePrivacy    = Depends(require_roles(UserRole.dataprivacy, UserRole.itsec, UserRole.infosec))
-RequireAnyDash    = Depends(require_roles(*list(UserRole)))
+RequirePrivacy = Depends(require_roles(UserRole.dataprivacy, UserRole.itsec, UserRole.infosec))
+RequireAnyDash = Depends(require_roles(*list(UserRole)))

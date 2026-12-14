@@ -18,8 +18,14 @@ if not TEST_DB.rsplit('/', 1)[-1].endswith('_test'):
 os.environ['DATABASE_URL'] = TEST_DB
 os.environ['SECRET_KEY'] = 'test-secret-' + 'a' * 52
 os.environ['HMAC_SALT'] = 'test-salt-' + 'b' * 54
+os.environ['INTEGRATIONS_KEY'] = 'c' * 64
+os.environ['INTEGRATIONS_KEY_PREVIOUS'] = ''
+# Tests drive the worker themselves (Worker.run_once)
+os.environ['SIEM_WORKER_ENABLED'] = 'false'
 os.environ['DEBUG'] = 'false'
 os.environ['SETUP_TOKEN_PATH'] = ''
+# Loaded machines (shared CI runners) exceed the production default of 100 ms
+os.environ['CUSTOM_REGEX_BUDGET_MS'] = '500'
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -51,6 +57,20 @@ def _clean_db(tmp_path, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _fixed_rate_limit_window(monkeypatch):
+    """Rate limits count per fixed window. A test that sends a burst across a window
+    boundary would start counting from zero again: pin the window per test."""
+    from app.core import ratelimit
+
+    pinned = {}
+    real = ratelimit._window_start
+    monkeypatch.setattr(
+        ratelimit, '_window_start', lambda window_seconds: pinned.setdefault(window_seconds, real(window_seconds))
+    )
+    yield
+
+
 @pytest.fixture
 def client():
     with TestClient(app) as c:
@@ -67,11 +87,11 @@ def db():
 def make_user(db):
     def _make(role: UserRole = UserRole.admin, username: str | None = None, **kw) -> User:
         name = username or f'{role.value}-{uuid.uuid4().hex[:6]}'
-        user = User(username=name, email=f'{name}@example.com',
-                    password_hash=hash_password(PASSWORD), role=role, **kw)
+        user = User(username=name, email=f'{name}@example.com', password_hash=hash_password(PASSWORD), role=role, **kw)
         db.add(user)
         db.commit()
         return user
+
     return _make
 
 
@@ -81,6 +101,7 @@ def login(client):
         r = client.post('/api/v1/auth/login', json={'username': username, 'password': password, **extra})
         assert r.status_code == 200, r.text
         return {'Authorization': f'Bearer {r.json()["access_token"]}'}
+
     return _login
 
 

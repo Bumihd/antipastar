@@ -5,7 +5,7 @@ import de from './de'
 import fr from './fr'
 import es from './es'
 
-// Neue Sprache: Datei <code>.ts anlegen und hier eine Zeile ergänzen.
+// New language: add <code>.ts and one line here.
 export const MDM_DOCS: DocSet<MdmDoc> = { en, de, fr, es }
 
 export type { MdmDoc } from './types'

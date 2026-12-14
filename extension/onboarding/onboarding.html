@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pastegate</title>
+    <link rel="stylesheet" href="../options/pages.css" />
+    <style>
+      header.page {
+        margin-bottom: 20px;
+      }
+      .lead {
+        font-size: 15px;
+        margin: 0;
+      }
+      ol.promises {
+        margin: 0;
+        padding-left: 20px;
+      }
+      ol.promises li {
+        margin: 4px 0;
+      }
+      .example {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin: 10px 0 14px;
+      }
+      .example code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 14px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        padding: 6px 10px;
+        user-select: all;
+      }
+      .field-label {
+        display: block;
+        margin-top: 16px;
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 90px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        padding: 8px 10px;
+        resize: vertical;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header class="page">
+        <img src="../icons/logo.svg" alt="" width="28" height="28" />
+        <h1 data-i18n="onb_title">Pastegate is active</h1>
+      </header>
+
+      <section class="card" aria-labelledby="what-h">
+        <h2 id="what-h" data-i18n="onb_what_h"></h2>
+        <p class="lead" data-i18n="onb_what"></p>
+      </section>
+
+      <section class="card" aria-labelledby="privacy-h">
+        <h2 id="privacy-h" data-i18n="onb_privacy_h"></h2>
+        <ol class="promises">
+          <li data-i18n="onb_privacy_1"></li>
+          <li data-i18n="onb_privacy_2"></li>
+          <li data-i18n="onb_privacy_3"></li>
+        </ol>
+      </section>
+
+      <section class="card" aria-labelledby="try-h">
+        <h2 id="try-h" data-i18n="onb_try_h"></h2>
+        <p class="desc" data-i18n="onb_try"></p>
+        <div class="example">
+          <span class="visually-hidden" id="example-label" data-i18n="onb_example_label"></span>
+          <code id="example-key" aria-labelledby="example-label example-key"></code>
+          <button type="button" id="copy" aria-describedby="example-label" data-i18n="onb_copy"></button>
+          <span class="status" id="copy-status" role="status" aria-live="polite"></span>
+        </div>
+        <p class="note" data-i18n="onb_example_label" aria-hidden="true"></p>
+        <label class="field-label" for="try-field" data-i18n="onb_field_label"></label>
+        <textarea id="try-field" spellcheck="false" data-i18n-placeholder="onb_field_placeholder"></textarea>
+        <p class="note" data-i18n="onb_demo_note"></p>
+      </section>
+
+      <section class="card" aria-labelledby="settings-h">
+        <h2 id="settings-h" data-i18n="onb_settings"></h2>
+        <p class="desc" data-i18n="onb_settings_hint"></p>
+        <button type="button" class="primary" id="open-settings" data-i18n="onb_settings"></button>
+      </section>
+    </main>
+
+    <script src="../locales/en.js"></script>
+    <script src="../locales/de.js"></script>
+    <script src="../locales/fr.js"></script>
+    <script src="../locales/es.js"></script>
+    <script src="../i18n.js"></script>
+    <script src="../custom-rules.js"></script>
+    <script src="../prefs.js"></script>
+    <script src="../ui-common.js"></script>
+    <!-- The detection of the content script, so the test field warns like a website would -->
+    <script src="../content.js"></script>
+    <script src="onboarding.js"></script>
+  </body>
+</html>

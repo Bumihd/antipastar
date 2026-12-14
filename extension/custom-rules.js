@@ -8,13 +8,13 @@
 
 (function (root) {
   // Upper bounds against faulty or very broad organization rules.
-  const MAX_CUSTOM_RULES      = 200;
-  const MAX_PATTERN_LEN       = 2000;
-  const MAX_RULE_ID_LEN       = 64;
-  const MAX_MATCHES_PER_RULE  = 50;
-  const CUSTOM_SEVERITIES     = ['critical', 'high', 'medium', 'low'];
+  const MAX_CUSTOM_RULES = 200;
+  const MAX_PATTERN_LEN = 2000;
+  const MAX_RULE_ID_LEN = 64;
+  const MAX_MATCHES_PER_RULE = 50;
+  const CUSTOM_SEVERITIES = ['critical', 'high', 'medium', 'low'];
   // 'y' (sticky) would pin the search to the start of the text; 'g' is enforced anyway.
-  const ALLOWED_FLAGS         = 'imsu';
+  const ALLOWED_FLAGS = 'imsu';
 
   function str(v, max) {
     return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
@@ -31,17 +31,21 @@
       const id = typeof raw.rule_id === 'string' ? raw.rule_id.trim() : '';
       if (!id || id.length > MAX_RULE_ID_LEN || seen.has(id)) continue;
       if (typeof raw.pattern !== 'string' || !raw.pattern || raw.pattern.length > MAX_PATTERN_LEN) continue;
-      const flags = 'g' + [...new Set(String(raw.flags || ''))].filter((f) => ALLOWED_FLAGS.includes(f)).join('');
+      const flags = 'g' + [...new Set(String(raw.flags || ''))].filter(f => ALLOWED_FLAGS.includes(f)).join('');
       let pattern;
-      try { pattern = new RegExp(raw.pattern, flags); } catch { continue; }
+      try {
+        pattern = new RegExp(raw.pattern, flags);
+      } catch {
+        continue;
+      }
       seen.add(id);
       out.push({
         id,
-        name:        str(raw.name, 200) || id,
+        name: str(raw.name, 200) || id,
         description: str(raw.description, 500) || '',
-        severity:    CUSTOM_SEVERITIES.includes(raw.severity) ? raw.severity : 'medium',
+        severity: CUSTOM_SEVERITIES.includes(raw.severity) ? raw.severity : 'medium',
         pattern,
-        custom:      true,
+        custom: true,
       });
     }
     return out;
@@ -83,14 +87,18 @@
   }
 
   const api = {
-    MAX_CUSTOM_RULES, MAX_PATTERN_LEN, MAX_RULE_ID_LEN, MAX_MATCHES_PER_RULE,
-    compileCustomRules, findRuleMatch,
+    MAX_CUSTOM_RULES,
+    MAX_PATTERN_LEN,
+    MAX_RULE_ID_LEN,
+    MAX_MATCHES_PER_RULE,
+    compileCustomRules,
+    findRuleMatch,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) {
     root.compileCustomRules = compileCustomRules;
-    root.findRuleMatch      = findRuleMatch;
-    root.PSCustomRules      = api;
+    root.findRuleMatch = findRuleMatch;
+    root.PSCustomRules = api;
   }
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this));
+})(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,0 +1,20 @@
+{
+  "TimeGenerated": "2026-12-11T09:41:00Z",
+  "EventId": "6f1c2a9e-4b7d-4e2a-9c31-0d8e5f7a1b24",
+  "SchemaVersion": "1.0",
+  "Action": "allowed",
+  "Severity": "medium",
+  "SeverityLevel": 2,
+  "RuleId": "stripe_test_key",
+  "Domain": "jira.example.com",
+  "DeviceHash": "b5facd81c7ac2efc96d7bf09d33c7aff9e3bea9ebd236db28a074d55437f62cd",
+  "UrlHash": null,
+  "Findings": [
+    {
+      "rule_id": "stripe_test_key",
+      "severity": "medium"
+    }
+  ],
+  "ReceivedAt": "2026-12-11T09:41:27.512000Z",
+  "PastegateVersion": "0.2.0"
+}

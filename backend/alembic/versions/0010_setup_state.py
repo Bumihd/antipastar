@@ -9,15 +9,17 @@ completed. Once completed, all /api/v1/setup/* endpoints answer 403, even
 with a valid setup token. Existing installations with an active admin are
 marked as completed.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = '0010_setup_state'
-down_revision: Union[str, None] = '0009_access_tokens'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = '0009_access_tokens'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

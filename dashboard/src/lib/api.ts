@@ -7,10 +7,10 @@ import type { CustomRule, CustomRuleInput, CustomRuleKind, CustomRuleConfig } fr
 const BASE = '/api/v1'
 
 // Configuration
-const REQUEST_TIMEOUT_MS = 15000        // 15s timeout per request
-const RETRY_ATTEMPTS     = 2            // 1 initial attempt + 2 retries = 3 attempts on 5xx/network
-const RETRY_DELAY_MS     = 800          // Base delay; doubles with each retry
-const NON_RETRY_METHODS  = new Set(['POST', 'DELETE', 'PATCH'])  // retry mutating methods only on pure network errors
+const REQUEST_TIMEOUT_MS = 15000 // 15s timeout per request
+const RETRY_ATTEMPTS = 2 // 1 initial attempt + 2 retries = 3 attempts on 5xx/network
+const RETRY_DELAY_MS = 800 // Base delay; doubles with each retry
+const NON_RETRY_METHODS = new Set(['POST', 'DELETE', 'PATCH']) // retry mutating methods only on pure network errors
 
 function getToken(): string | null {
   return localStorage.getItem('pg_token')
@@ -36,7 +36,9 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
 
 // Active dashboard language → backend returns error messages in this language
 let requestLang = 'en'
-export function setRequestLang(lang: string) { requestLang = lang }
+export function setRequestLang(lang: string) {
+  requestLang = lang
+}
 
 // Translated client error messages in the active dashboard language
 function tr(key: string, vars?: Record<string, string | number>): string {
@@ -44,9 +46,9 @@ function tr(key: string, vars?: Record<string, string | number>): string {
 }
 
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const token  = getToken()
+  const token = getToken()
   const method = (opts.method || 'GET').toUpperCase()
-  const url    = `${BASE}${path}`
+  const url = `${BASE}${path}`
   const init: RequestInit = {
     ...opts,
     headers: {
@@ -95,7 +97,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
 
       // Other 4xx: extract a meaningful error message
       if (!res.ok) {
-        const err = await res.json().catch(() => ({} as { detail?: string }))
+        const err = await res.json().catch(() => ({}) as { detail?: string })
         // Validation errors (422) return detail as a list – use a generic message then
         throw new Error(typeof err.detail === 'string' ? err.detail : tr('err_request_failed', { status: res.status }))
       }
@@ -103,13 +105,13 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
       // Success
       if (res.status === 204) return undefined as T
       return await res.json()
-
     } catch (e: any) {
       // AbortError or real network error → retry if attempts remain
-      const isNetworkError = e?.name === 'AbortError'
-        || e?.message === 'Failed to fetch'
-        || e?.message?.includes('NetworkError')
-        || e?.message?.includes('network')
+      const isNetworkError =
+        e?.name === 'AbortError' ||
+        e?.message === 'Failed to fetch' ||
+        e?.message?.includes('NetworkError') ||
+        e?.message?.includes('network')
 
       if (isNetworkError && attempt < RETRY_ATTEMPTS) {
         lastError = new Error(tr('err_connection_failed'))
@@ -118,6 +120,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
       }
 
       // Network error after all retries → translated message instead of browser text
+      // eslint-disable-next-line preserve-caught-error -- the browser's text is replaced on purpose
       if (isNetworkError) throw new Error(tr('err_connection_failed'))
       // Known HTTP error → rethrow
       throw e instanceof Error ? e : new Error(String(e))
@@ -182,8 +185,7 @@ export const domainRules = {
       method: 'POST',
       body: JSON.stringify({ pattern, mode }),
     }),
-  delete: (id: string) =>
-    request(`/admin/domain-rules/${id}`, { method: 'DELETE' }),
+  delete: (id: string) => request(`/admin/domain-rules/${id}`, { method: 'DELETE' }),
 }
 
 // ── Custom detection rules ────────────────────────────────────────
@@ -194,12 +196,12 @@ export const customRules = {
     request<CustomRule>('/admin/custom-rules', { method: 'POST', body: JSON.stringify(body) }),
   update: (id: string, body: Partial<CustomRuleInput>) =>
     request<CustomRule>(`/admin/custom-rules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  delete: (id: string) =>
-    request(`/admin/custom-rules/${id}`, { method: 'DELETE' }),
+  delete: (id: string) => request(`/admin/custom-rules/${id}`, { method: 'DELETE' }),
   // Compiles the configuration server-side; 422 → Error with the translated detail message
   preview: (kind: CustomRuleKind, config: CustomRuleConfig) =>
     request<{ pattern: string; flags: string }>('/admin/custom-rules/preview', {
-      method: 'POST', body: JSON.stringify({ kind, config }),
+      method: 'POST',
+      body: JSON.stringify({ kind, config }),
     }),
 }
 
@@ -226,8 +228,7 @@ export const apiKeys = {
       method: 'POST',
       body: JSON.stringify({ name }),
     }),
-  revoke: (id: string) =>
-    request(`/admin/api-keys/${id}`, { method: 'DELETE' }),
+  revoke: (id: string) => request(`/admin/api-keys/${id}`, { method: 'DELETE' }),
 }
 
 // ── Personal API tokens (reporting API /data/*) ───────────────────
@@ -248,16 +249,112 @@ export const accessTokens = {
       method: 'POST',
       body: JSON.stringify({ name, expires_in_days }),
     }),
-  revoke: (id: string) =>
-    request(`/tokens/${id}`, { method: 'DELETE' }),
+  revoke: (id: string) => request(`/tokens/${id}`, { method: 'DELETE' }),
+}
+
+// ── SIEM integrations ─────────────────────────────────────────────
+// Secrets are write-only: responses only say whether one is set (secrets_set).
+// In an update, a secret left out (or empty) keeps the stored value, a string
+// replaces it, null clears it.
+
+export type SiemKind = 'syslog' | 'file' | 'sentinel'
+export type SiemHealthState = 'new' | 'ok' | 'failing' | 'paused' | 'disabled'
+export type SiemConfigValue = string | number | boolean | null
+
+export interface SiemFieldSpec {
+  name: string
+  type: 'string' | 'integer' | 'boolean'
+  required: boolean
+  nullable: boolean
+  default: SiemConfigValue
+  choices: string[] | null
+  min_length: number | null
+  max_length: number | null
+  minimum: number | null
+  maximum: number | null
+  pattern: string | null
+  multiline: boolean
+}
+
+export interface SiemSecretSpec {
+  name: string
+  required: boolean
+  required_with: string | null
+}
+
+export interface SiemKindSpec {
+  kind: SiemKind
+  fields: SiemFieldSpec[]
+  secret_fields: SiemSecretSpec[]
+}
+
+export interface SiemKinds {
+  secrets_available: boolean
+  kinds: SiemKindSpec[]
+}
+
+export interface SiemIntegration {
+  id: string
+  name: string
+  kind: SiemKind
+  enabled: boolean
+  config: Record<string, SiemConfigValue>
+  secrets_set: Record<string, boolean>
+  min_severity: string
+  actions: string[]
+  include_url_hash: boolean
+  schema_major: number
+  health: {
+    state: SiemHealthState
+    insecure_transport: boolean
+    last_success_at: string | null
+    last_error_at: string | null
+    last_error: string | null
+    consecutive_failures: number
+    backoff_until: string | null
+    queued: number
+    dead: number
+  }
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface SiemIntegrationInput {
+  name: string
+  kind: SiemKind
+  enabled: boolean
+  config: Record<string, SiemConfigValue>
+  secrets: Record<string, string | null>
+  min_severity: string
+  actions: string[]
+  include_url_hash: boolean
+}
+
+export const siem = {
+  kinds: () => request<SiemKinds>('/admin/siem/kinds'),
+  list: () => request<SiemIntegration[]>('/admin/siem/integrations'),
+  create: (body: SiemIntegrationInput) =>
+    request<SiemIntegration>('/admin/siem/integrations', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: SiemIntegrationInput) =>
+    request<SiemIntegration>(`/admin/siem/integrations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  delete: (id: string) => request(`/admin/siem/integrations/${id}`, { method: 'DELETE' }),
+  // Queues one test document; delivery is done by the server's worker
+  test: (id: string) =>
+    request<{ queued: boolean; test_id: string }>(`/admin/siem/integrations/${id}/test`, { method: 'POST' }),
 }
 
 // ── Extension-Builder ─────────────────────────────────────────────
 
 export const extensionBuilder = {
-  build: async (lang: string, key_id: string, server_url?: string, replace_previous = false): Promise<Blob> => {
+  build: async (
+    lang: string,
+    key_id: string,
+    server_url?: string,
+    replace_previous = false,
+    report_identity = false,
+  ): Promise<Blob> => {
     const token = getToken()
-    const body: any = { lang, key_id, replace_previous }
+    const body: any = { lang, key_id, replace_previous, report_identity }
     if (server_url) body.server_url = server_url
 
     const res = await fetch(`${BASE}/admin/build-extension`, {
@@ -292,8 +389,7 @@ export const users = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  deactivate: (id: string) =>
-    request(`/admin/users/${id}/deactivate`, { method: 'POST' }),
+  deactivate: (id: string) => request(`/admin/users/${id}/deactivate`, { method: 'POST' }),
 }
 
 // ── Viewer ────────────────────────────────────────────────────────
@@ -306,13 +402,14 @@ export const viewer = {
 
 export const viewerAssignments = {
   list: () => request<any[]>('/admin/viewer-assignments'),
+  // Active viewer accounts (id, username) – for every role that may assign
+  viewers: () => request<{ id: string; username: string }[]>('/admin/viewer-assignments/viewers'),
   create: (body: { user_id: string; device_id: string; note?: string }) =>
     request<any>('/admin/viewer-assignments', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  delete: (id: string) =>
-    request(`/admin/viewer-assignments/${id}`, { method: 'DELETE' }),
+  delete: (id: string) => request(`/admin/viewer-assignments/${id}`, { method: 'DELETE' }),
 }
 
 // ── Setup-Wizard ──────────────────────────────────────────────────
@@ -326,7 +423,7 @@ async function setupReq<T>(path: string, body?: unknown): Promise<T> {
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({} as { detail?: string }))
+    const err = await res.json().catch(() => ({}) as { detail?: string })
     const e: any = new Error(err.detail || tr('err_request_failed', { status: res.status }))
     e.status = res.status
     throw e
@@ -335,16 +432,15 @@ async function setupReq<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const setupApi = {
-  status:      () => setupReq<{ needs_setup: boolean; has_admin: boolean }>('/status'),
-  verifyToken: (token: string) =>
-    setupReq<{ valid: boolean; has_admin: boolean }>('/verify-token', { token }),
+  status: () => setupReq<{ needs_setup: boolean; has_admin: boolean }>('/status'),
+  verifyToken: (token: string) => setupReq<{ valid: boolean; has_admin: boolean }>('/verify-token', { token }),
   createAdmin: (token: string, username: string, email: string, password: string) =>
     setupReq<{ id: string; username: string; role: string }>('/create-admin', { token, username, email, password }),
-  initTotp:    (token: string) => setupReq<{ secret: string; qr_uri: string; qr_image: string }>('/init-totp', { token }),
+  initTotp: (token: string) => setupReq<{ secret: string; qr_uri: string; qr_image: string }>('/init-totp', { token }),
   confirmTotp: (token: string, totp_code: string) =>
     setupReq<{ totp_enabled: boolean }>('/confirm-totp', { token, totp_code }),
-  initApiKey:  (token: string, name: string) => setupReq<{ key: string }>('/init-apikey', { token, name }),
-  settings:    (token: string, default_lang: string) =>
+  initApiKey: (token: string, name: string) => setupReq<{ key: string }>('/init-apikey', { token, name }),
+  settings: (token: string, default_lang: string) =>
     setupReq<{ default_lang: string }>('/settings', { token, default_lang }),
-  complete:    (token: string) => setupReq<{ ok: boolean }>('/complete', { token }),
+  complete: (token: string) => setupReq<{ ok: boolean }>('/complete', { token }),
 }

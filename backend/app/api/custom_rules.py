@@ -5,7 +5,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -26,16 +26,17 @@ RequireRuleAdmin = Depends(require_roles(UserRole.admin, UserRole.itsec, UserRol
 # ── Schemas ───────────────────────────────────────────────────────
 # kind/config are validated in compile_rule() so the 422 is translated.
 
+
 class PreviewIn(BaseModel):
-    kind:   Any = None
+    kind: Any = None
     config: Any = None
 
 
 class CustomRuleIn(PreviewIn):
-    name:        str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=200)
-    severity:    Severity
-    is_active:   bool = True
+    severity: Severity
+    is_active: bool = True
 
     @field_validator('name')
     @classmethod
@@ -52,6 +53,7 @@ class CustomRuleIn(PreviewIn):
 
 
 # ── Helpers ───────────────────────────────────────────────────────
+
 
 def public_rule_id(rule: CustomRule) -> str:
     return f'custom_{rule.id.hex[:8]}'
@@ -75,18 +77,18 @@ def compiled_or_none(rule: CustomRule) -> CompiledRule | None:
 def _out(rule: CustomRule) -> dict:
     compiled = compiled_or_none(rule)
     return {
-        'id':          str(rule.id),
-        'rule_id':     public_rule_id(rule),
-        'name':        rule.name,
+        'id': str(rule.id),
+        'rule_id': public_rule_id(rule),
+        'name': rule.name,
         'description': rule.description,
-        'kind':        rule.kind,
-        'config':      rule.config,
-        'severity':    rule.severity.value,
-        'is_active':   rule.is_active,
-        'pattern':     compiled.pattern if compiled else None,
-        'flags':       compiled.flags if compiled else None,
-        'created_at':  rule.created_at.isoformat() if rule.created_at else None,
-        'updated_at':  rule.updated_at.isoformat() if rule.updated_at else None,
+        'kind': rule.kind,
+        'config': rule.config,
+        'severity': rule.severity.value,
+        'is_active': rule.is_active,
+        'pattern': compiled.pattern if compiled else None,
+        'flags': compiled.flags if compiled else None,
+        'created_at': rule.created_at.isoformat() if rule.created_at else None,
+        'updated_at': rule.updated_at.isoformat() if rule.updated_at else None,
     }
 
 
@@ -98,16 +100,19 @@ def _get(db: Session, rule_id: uuid.UUID) -> CustomRule:
 
 
 def _audit(db: Session, request: Request, user: User, action: str, rule: CustomRule) -> None:
-    db.add(AuditLog(
-        actor_id=user.id,
-        action=action,
-        target_hash=rule.id.hex,
-        reason=f'{rule.kind}: {rule.name}',
-        ip_address=request.client.host if request.client else None,
-    ))
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action=action,
+            target_hash=rule.id.hex,
+            reason=f'{rule.kind}: {rule.name}',
+            ip_address=request.client.host if request.client else None,
+        )
+    )
 
 
 # ── Endpoints ─────────────────────────────────────────────────────
+
 
 @router.get('')
 def list_custom_rules(db: Session = Depends(get_db), user: User = RequireRuleAdmin):
@@ -123,18 +128,23 @@ def preview_custom_rule(body: PreviewIn, user: User = RequireRuleAdmin):
 
 @router.post('', status_code=201)
 def create_custom_rule(
-    body:    CustomRuleIn,
+    body: CustomRuleIn,
     request: Request,
-    db:      Session = Depends(get_db),
-    user:    User = RequireRuleAdmin,
+    db: Session = Depends(get_db),
+    user: User = RequireRuleAdmin,
 ):
     count = db.scalar(select(func.count()).select_from(CustomRule))
     if count >= MAX_CUSTOM_RULES:
         raise HTTPException(status_code=409, detail=_('custom_rules.limit_reached', max=MAX_CUSTOM_RULES))
     compiled = _compile(body.kind, body.config)
     rule = CustomRule(
-        name=body.name, description=body.description, kind=body.kind, config=compiled.config,
-        severity=body.severity, is_active=body.is_active, created_by=user.id,
+        name=body.name,
+        description=body.description,
+        kind=body.kind,
+        config=compiled.config,
+        severity=body.severity,
+        is_active=body.is_active,
+        created_by=user.id,
     )
     db.add(rule)
     db.flush()
@@ -147,19 +157,19 @@ def create_custom_rule(
 @router.put('/{rule_id}')
 def update_custom_rule(
     rule_id: uuid.UUID,
-    body:    CustomRuleIn,
+    body: CustomRuleIn,
     request: Request,
-    db:      Session = Depends(get_db),
-    user:    User = RequireRuleAdmin,
+    db: Session = Depends(get_db),
+    user: User = RequireRuleAdmin,
 ):
     rule = _get(db, rule_id)
     compiled = _compile(body.kind, body.config)
-    rule.name        = body.name
+    rule.name = body.name
     rule.description = body.description
-    rule.kind        = body.kind
-    rule.config      = compiled.config
-    rule.severity    = body.severity
-    rule.is_active   = body.is_active
+    rule.kind = body.kind
+    rule.config = compiled.config
+    rule.severity = body.severity
+    rule.is_active = body.is_active
     _audit(db, request, user, 'custom_rule_update', rule)
     db.commit()
     db.refresh(rule)
@@ -170,8 +180,8 @@ def update_custom_rule(
 def delete_custom_rule(
     rule_id: uuid.UUID,
     request: Request,
-    db:      Session = Depends(get_db),
-    user:    User = RequireRuleAdmin,
+    db: Session = Depends(get_db),
+    user: User = RequireRuleAdmin,
 ):
     rule = _get(db, rule_id)
     _audit(db, request, user, 'custom_rule_delete', rule)

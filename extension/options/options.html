@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pastegate</title>
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body>
+    <main>
+      <header class="page">
+        <img src="../icons/logo.svg" alt="" width="28" height="28" />
+        <h1 id="title" data-i18n="opt_title">Pastegate settings</h1>
+      </header>
+      <p class="intro" id="intro"></p>
+      <p class="intro" id="managed-hint" hidden></p>
+
+      <section class="card" aria-labelledby="sites-h">
+        <h2 id="sites-h"><span data-i18n="opt_sites_h"></span><span class="managed" data-managed hidden></span></h2>
+        <p class="desc" data-i18n="opt_sites_intro"></p>
+        <form id="site-form" class="row" novalidate>
+          <label class="visually-hidden" for="site-input" data-i18n="opt_site_label"></label>
+          <input
+            type="text"
+            id="site-input"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="chat.example.com"
+            aria-describedby="site-error"
+          />
+          <label class="visually-hidden" for="site-mode" data-i18n="opt_site_mode_label"></label>
+          <select id="site-mode">
+            <option value="hour" data-i18n="opt_site_mode_hour"></option>
+            <option value="always" data-i18n="opt_site_mode_always"></option>
+          </select>
+          <button type="submit" class="primary" id="site-add" data-i18n="opt_site_add"></button>
+        </form>
+        <p class="field-error" id="site-error" role="alert"></p>
+        <ul class="plain site-list" id="site-list"></ul>
+        <p class="empty" id="sites-empty" data-i18n="opt_sites_empty"></p>
+      </section>
+
+      <section class="card" aria-labelledby="cat-h">
+        <h2 id="cat-h"><span data-i18n="opt_cat_h"></span><span class="managed" data-managed hidden></span></h2>
+        <fieldset>
+          <legend class="desc visually-hidden" data-i18n="opt_cat_intro"></legend>
+          <p class="desc" data-i18n="opt_cat_intro" aria-hidden="true"></p>
+          <ul class="plain check-list" id="cat-list"></ul>
+        </fieldset>
+        <p class="note" data-i18n="opt_cat_org"></p>
+      </section>
+
+      <section class="card" aria-labelledby="sev-h">
+        <h2 id="sev-h"><span data-i18n="opt_sev_h"></span><span class="managed" data-managed hidden></span></h2>
+        <fieldset>
+          <legend class="visually-hidden" data-i18n="opt_sev_intro"></legend>
+          <p class="desc" data-i18n="opt_sev_intro" aria-hidden="true"></p>
+          <ul class="plain check-list" id="sev-list"></ul>
+        </fieldset>
+      </section>
+
+      <section class="card" aria-labelledby="lang-h">
+        <h2 id="lang-h" data-i18n="opt_lang_h"></h2>
+        <div class="row">
+          <label class="visually-hidden" for="lang-select" data-i18n="opt_lang_h"></label>
+          <select id="lang-select" aria-describedby="lang-note"></select>
+        </div>
+        <p class="note" id="lang-note"></p>
+      </section>
+
+      <section class="card" aria-labelledby="hist-h">
+        <h2 id="hist-h" data-i18n="opt_hist_h"></h2>
+        <p class="desc" data-i18n="opt_hist_intro"></p>
+        <table id="hist-table">
+          <caption class="visually-hidden" data-i18n="opt_hist_h"></caption>
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="opt_hist_col_time"></th>
+              <th scope="col" data-i18n="opt_hist_col_site"></th>
+              <th scope="col" data-i18n="opt_hist_col_rules"></th>
+              <th scope="col" data-i18n="opt_hist_col_action"></th>
+            </tr>
+          </thead>
+          <tbody id="hist-body"></tbody>
+        </table>
+        <p class="empty" id="hist-empty" data-i18n="opt_hist_empty"></p>
+        <div class="card-actions">
+          <p class="status" id="hist-status" role="status" aria-live="polite"></p>
+          <button type="button" id="hist-clear" data-i18n="opt_hist_clear"></button>
+        </div>
+      </section>
+
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="../locales/en.js"></script>
+    <script src="../locales/de.js"></script>
+    <script src="../locales/fr.js"></script>
+    <script src="../locales/es.js"></script>
+    <script src="../i18n.js"></script>
+    <script src="../prefs.js"></script>
+    <script src="../ui-common.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

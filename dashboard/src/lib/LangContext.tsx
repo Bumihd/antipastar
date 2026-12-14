@@ -22,13 +22,18 @@ const Ctx = createContext<LangCtx>({
 
 export function LangProvider({ children }: { children: ReactNode }) {
   // Priority: explicit choice in this browser → organization language → browser language
-  const [chosen, setChosen]   = useState<Lang | null>(getStoredLang)
+  const [chosen, setChosen] = useState<Lang | null>(getStoredLang)
   const [orgLang, setOrgLang] = useState<Lang | null>(null)
 
   useEffect(() => {
-    meta.get()
-      .then(m => { if (isLang(m.default_lang)) setOrgLang(m.default_lang) })
-      .catch(() => { /* offline/alte API → Browsersprache */ })
+    meta
+      .get()
+      .then(m => {
+        if (isLang(m.default_lang)) setOrgLang(m.default_lang)
+      })
+      .catch(() => {
+        /* offline/alte API → Browsersprache */
+      })
   }, [])
 
   const lang: Lang = chosen ?? orgLang ?? browserLang()

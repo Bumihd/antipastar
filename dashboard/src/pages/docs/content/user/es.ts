@@ -28,7 +28,7 @@ const es: UserDoc = {
       items: {
         install: {
           heading: 'Instalación',
-          text: 'El instalador pide el dominio o la dirección IP y el modo TLS: certificado propio, Let\'s Encrypt, autofirmado o funcionamiento detrás de un proxy inverso o gateway (TLS termina allí; Pastegate solo sirve HTTP). Si Podman o Docker están disponibles, la aplicación y la base de datos se ejecutan como contenedores; si no, todo se instala directamente en el sistema.\n\nAl final muestra una **URL de configuración** y un **token de configuración**:\n1. Abra `https://<su-dominio>/setup` en el navegador\n2. Introduzca el token de configuración\n3. Cree la cuenta de administrador y la primera API key en el asistente de configuración\n\nTodas las opciones: `bash install.sh --help`',
+          text: "El instalador pide el dominio o la dirección IP y el modo TLS: certificado propio, Let's Encrypt, autofirmado o funcionamiento detrás de un proxy inverso o gateway (TLS termina allí; Pastegate solo sirve HTTP). Si Podman o Docker están disponibles, la aplicación y la base de datos se ejecutan como contenedores; si no, todo se instala directamente en el sistema.\n\nAl final muestra una **URL de configuración** y un **token de configuración**:\n1. Abra `https://<su-dominio>/setup` en el navegador\n2. Introduzca el token de configuración\n3. Cree la cuenta de administrador y la primera API key en el asistente de configuración\n\nTodas las opciones: `bash install.sh --help`",
           code: 'sudo bash install.sh',
         },
         org_language: {

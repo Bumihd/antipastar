@@ -1,11 +1,18 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.core.security import encrypt_identity
 from app.models.models import (
-    AccessToken, AuditLog, Device, EventAction, EventFinding, PasteEvent, Severity, UserRole,
+    AccessToken,
+    AuditLog,
+    Device,
+    EventAction,
+    EventFinding,
+    PasteEvent,
+    Severity,
+    UserRole,
     ViewerDeviceAssignment,
 )
 
@@ -15,7 +22,7 @@ IDENTITY = 'jane.doe@example.com'
 @pytest.fixture
 def events(db):
     """Two devices, three events; device A has an encrypted identity."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     a = Device(device_hash='a' * 64, identity_enc=encrypt_identity(IDENTITY), label='Real-Name-Label')
     b = Device(device_hash='b' * 64)
     db.add_all([a, b])
@@ -25,8 +32,7 @@ def events(db):
         (a, EventAction.allowed, 'chat.example.com', Severity.high, 1),
         (b, EventAction.blocked_hard, 'paste.example.org', Severity.critical, 2),
     ]:
-        ev = PasteEvent(device_id=dev.id, ts=now - timedelta(days=age), url_hash='c' * 64,
-                        host=host, action=action)
+        ev = PasteEvent(device_id=dev.id, ts=now - timedelta(days=age), url_hash='c' * 64, host=host, action=action)
         db.add(ev)
         db.flush()
         db.add(EventFinding(event_id=ev.id, rule_id='aws_access_key', severity=sev))
@@ -45,6 +51,7 @@ def bearer(raw):
 
 
 # ── Tokens ────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize('role', list(UserRole))
 def test_every_role_can_create_token_and_read_stats(client, make_user, login, events, role):
@@ -81,11 +88,11 @@ def test_revoked_expired_and_inactive_user_rejected(client, db, make_user, login
     user = make_user(UserRole.itsec)
     headers = login(user.username)
     t1 = _token(client, headers)
-    assert client.delete(f"/api/v1/tokens/{t1['id']}", headers=headers).status_code == 204
+    assert client.delete(f'/api/v1/tokens/{t1["id"]}', headers=headers).status_code == 204
     assert client.get('/api/v1/data/stats', headers=bearer(t1['token'])).status_code == 401
 
     t2 = _token(client, headers, expires_in_days=1)
-    db.get(AccessToken, t2['id']).expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    db.get(AccessToken, t2['id']).expires_at = datetime.now(UTC) - timedelta(seconds=1)
     db.commit()
     assert client.get('/api/v1/data/stats', headers=bearer(t2['token'])).status_code == 401
 
@@ -100,7 +107,7 @@ def test_tokens_are_private_per_user(client, make_user, login):
     t = _token(client, login(a.username))
     hb = login(b.username)
     assert client.get('/api/v1/tokens', headers=hb).json() == []
-    assert client.delete(f"/api/v1/tokens/{t['id']}", headers=hb).status_code == 404
+    assert client.delete(f'/api/v1/tokens/{t["id"]}', headers=hb).status_code == 404
 
 
 def test_token_limit(client, make_user, login):
@@ -111,6 +118,7 @@ def test_token_limit(client, make_user, login):
 
 
 # ── Events ────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize('role', [UserRole.itsec, UserRole.infosec, UserRole.admin])
 def test_events_pseudonymous_never_identity(client, make_user, login, events, role):
@@ -126,10 +134,13 @@ def test_events_pseudonymous_never_identity(client, make_user, login, events, ro
 
 def test_events_filters(client, make_user, login, events):
     raw = _token(client, login(make_user(UserRole.itsec).username))['token']
-    get = lambda q: client.get(f'/api/v1/data/events?{q}', headers=bearer(raw)).json()
+
+    def get(q):
+        return client.get(f'/api/v1/data/events?{q}', headers=bearer(raw)).json()
+
     assert get('action=allowed')['total'] == 1
     assert get('severity=critical')['total'] == 2
-    since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat().replace('+', '%2B')
+    since = (datetime.now(UTC) - timedelta(hours=12)).isoformat().replace('+', '%2B')
     assert get(f'since={since}')['total'] == 1
     assert len(get('limit=1')['items']) == 1
 

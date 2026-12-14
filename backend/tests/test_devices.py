@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
@@ -15,13 +15,15 @@ def _ingest(client, api_key, identity=IDENTITY):
     body = {
         'device_id': 'device-uuid-ident',
         'identity': identity,
-        'events': [{
-            'ts': datetime.now(timezone.utc).isoformat(),
-            'url_hash': 'a' * 64,
-            'host': 'chat.example.com',
-            'action': 'blocked',
-            'findings': [{'rule_id': 'aws_access_key', 'severity': 'critical'}],
-        }],
+        'events': [
+            {
+                'ts': datetime.now(UTC).isoformat(),
+                'url_hash': 'a' * 64,
+                'host': 'chat.example.com',
+                'action': 'blocked',
+                'findings': [{'rule_id': 'aws_access_key', 'severity': 'critical'}],
+            }
+        ],
     }
     r = client.post('/api/v1/events/batch', json=body, headers={'X-API-Key': raw})
     assert r.status_code == 202, r.text
@@ -74,21 +76,24 @@ def test_view_identity_forbidden_for_other_roles(client, db, make_user, login, a
 
 
 def test_view_identity_unknown_device(client, make_user, login):
-    r = client.post('/api/v1/admin/devices/00000000-0000-0000-0000-000000000000/identity',
-                    headers=login(make_user(UserRole.itsec).username))
+    r = client.post(
+        '/api/v1/admin/devices/00000000-0000-0000-0000-000000000000/identity',
+        headers=login(make_user(UserRole.itsec).username),
+    )
     assert r.status_code == 404
 
 
 def test_identity_update_and_missing(client, make_user, login, api_key):
     _ingest(client, api_key)
     first = db_device().identity_enc
-    _ingest(client, api_key)                      # same identity → do not re-encrypt
+    _ingest(client, api_key)  # same identity → do not re-encrypt
     assert db_device().identity_enc == first
-    _ingest(client, api_key, identity=None)       # old extension → identity is kept
+    _ingest(client, api_key, identity=None)  # old extension → identity is kept
     assert db_device().identity_enc == first
 
-    r = client.post(f'/api/v1/admin/devices/{db_device().id}/identity',
-                    headers=login(make_user(UserRole.itsec).username))
+    r = client.post(
+        f'/api/v1/admin/devices/{db_device().id}/identity', headers=login(make_user(UserRole.itsec).username)
+    )
     assert r.json()['identity'] == IDENTITY
 
 
@@ -96,8 +101,7 @@ def test_device_without_identity(client, db, make_user, login):
     device = Device(device_hash='a' * 64)
     db.add(device)
     db.commit()
-    r = client.post(f'/api/v1/admin/devices/{device.id}/identity',
-                    headers=login(make_user(UserRole.infosec).username))
+    r = client.post(f'/api/v1/admin/devices/{device.id}/identity', headers=login(make_user(UserRole.infosec).username))
     assert r.status_code == 200
     assert r.json()['identity'] is None
 
@@ -108,13 +112,20 @@ def test_audit_log_shows_names(client, db, make_user, login, api_key):
     approver = make_user(UserRole.infosec, username='bernd.infosec')
     client.post(f'/api/v1/admin/devices/{device.id}/identity', headers=login(viewer.username))
     # Legacy entry from the former four-eyes procedure
-    db.add(AuditLog(actor_id=viewer.id, approver_id=approver.id, action='resolve_approved',
-                    target_hash=device.device_hash, reason='Altbestand'))
+    db.add(
+        AuditLog(
+            actor_id=viewer.id,
+            approver_id=approver.id,
+            action='resolve_approved',
+            target_hash=device.device_hash,
+            reason='Altbestand',
+        )
+    )
     db.commit()
 
     dp = make_user(UserRole.dataprivacy)
     logs = client.get('/api/v1/admin/audit-log', headers=login(dp.username)).json()
-    by_action = {l['action']: l for l in logs}
+    by_action = {entry['action']: entry for entry in logs}
     assert by_action['identity_viewed']['actor_name'] == 'anna.itsec'
     assert by_action['identity_viewed']['approver_name'] is None
     assert by_action['resolve_approved']['actor_name'] == 'anna.itsec'

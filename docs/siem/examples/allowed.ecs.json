@@ -1,0 +1,44 @@
+{
+  "@timestamp": "2026-12-11T09:41:00Z",
+  "schema_version": "1.0",
+  "ecs": {
+    "version": "8.11"
+  },
+  "event": {
+    "id": "6f1c2a9e-4b7d-4e2a-9c31-0d8e5f7a1b24",
+    "kind": "alert",
+    "module": "pastegate",
+    "dataset": "pastegate.paste",
+    "category": [
+      "intrusion_detection"
+    ],
+    "type": [
+      "allowed"
+    ],
+    "action": "allowed",
+    "created": "2026-12-11T09:41:27.512000Z",
+    "severity": 2
+  },
+  "rule": {
+    "id": "stripe_test_key"
+  },
+  "url": {
+    "domain": "jira.example.com"
+  },
+  "observer": {
+    "vendor": "Pastegate",
+    "product": "Pastegate",
+    "version": "0.2.0",
+    "hostname": "pastegate.example.com"
+  },
+  "pastegate": {
+    "device_hash": "b5facd81c7ac2efc96d7bf09d33c7aff9e3bea9ebd236db28a074d55437f62cd",
+    "severity": "medium",
+    "findings": [
+      {
+        "rule_id": "stripe_test_key",
+        "severity": "medium"
+      }
+    ]
+  }
+}
