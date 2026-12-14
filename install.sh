@@ -157,19 +157,53 @@ compose_cmd() {  # echo the matching compose command for the selected runtime
     fi
 }
 
+# Container runtime that holds the database of the existing installation: the
+# one that has the compose volume of the database. Prints docker or podman;
+# exit 1 if no runtime or both have it.
+installed_runtime() {
+    local vol found=()
+    vol="$(basename "$INSTALL_DIR")_pastegate_db"
+    command -v docker &>/dev/null && docker volume inspect "$vol" &>/dev/null && found+=(docker)
+    command -v podman &>/dev/null && podman volume inspect "$vol" &>/dev/null && found+=(podman)
+    [[ ${#found[@]} -eq 1 ]] || return 1
+    echo "${found[0]}"
+}
+
+# Runtime for --update. A container installation keeps its runtime: on a host with
+# Docker and Podman, auto-detection would pick Podman and start a second stack with
+# an empty database next to the Docker one. Runs in $(...): errors go to stderr.
+update_runtime() {
+    local have
+    if [[ ! -f "$INSTALL_DIR/compose.yml" ]]; then
+        [[ "$RUNTIME" == auto ]] && echo native || echo "$RUNTIME"
+        return 0
+    fi
+    if have="$(installed_runtime)"; then
+        [[ "$RUNTIME" == auto || "$RUNTIME" == "$have" ]] \
+            || error "The database of this installation is in ${have}, not ${RUNTIME}. Run --update with --runtime ${have}." >&2
+        echo "$have"
+        return 0
+    fi
+    case "$RUNTIME" in
+        docker|podman) echo "$RUNTIME";;
+        *) error "Cannot tell whether this installation runs with Docker or Podman (database volume $(basename "$INSTALL_DIR")_pastegate_db found in neither or in both). Run --update with --runtime docker or --runtime podman." >&2;;
+    esac
+}
+
 # ── Input ─────────────────────────────────────────────────────────
 header "Pastegate Setup"
 echo ""
 info "Package manager: ${PKG_MGR}"
 RUNTIME_EFF="$(detect_runtime)"
-info "Runtime:         ${RUNTIME_EFF}$( [[ "$RUNTIME" == auto ]] && echo ' (auto-detected)' )"
+# an update keeps the runtime of the installation (update_runtime, below)
+[[ "$UPDATE" == "yes" ]] || info "Runtime:         ${RUNTIME_EFF}$( [[ "$RUNTIME" == auto ]] && echo ' (auto-detected)' )"
 echo ""
 
 if [[ "$UPDATE" == "yes" ]]; then
     # Update: no questions. Domain, TLS, nginx, secrets, DB password and the
     # setup token of the existing installation stay as they are.
     [[ -f "$INSTALL_DIR/backend/.env" ]] || error "No installation found in $INSTALL_DIR (backend/.env is missing)."
-    if [[ "$RUNTIME" == "auto" && ! -f "$INSTALL_DIR/compose.yml" ]]; then RUNTIME_EFF="native"; fi
+    RUNTIME_EFF="$(update_runtime)"
     info "Updating the existing installation in $INSTALL_DIR (runtime: $RUNTIME_EFF)"
     if [[ "$ASSUME_YES" != "yes" ]]; then
         read -rp "  Continue? [y/N]: " CONFIRM

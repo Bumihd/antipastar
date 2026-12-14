@@ -829,3 +829,85 @@ def test_every_compose_start_goes_through_hide_secrets():
         # the command may continue on the next line; the filter ends the statement
         tail = src[src.index(line) :].split('\n', 2)
         assert 'hide_secrets' in line or 'hide_secrets' in tail[1], line
+
+
+UNINSTALL_SH = os.path.join(os.path.dirname(__file__), '..', '..', 'uninstall.sh')
+
+
+def _fake_runtimes(tmp_path, with_volume):
+    """docker and podman stubs on PATH: 'volume inspect' succeeds only for the
+    runtimes in with_volume, 'compose version' always succeeds."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    for rt in ('docker', 'podman'):
+        has = 'yes' if rt in with_volume else 'no'
+        (bin_dir / rt).write_text(
+            '#!/bin/bash\n'
+            f'if [[ "$1 $2" == "volume inspect" ]]; then [[ {has} == yes && "$3" == opt_pastegate_db ]]; exit; fi\n'
+            'exit 0\n'
+        )
+        (bin_dir / rt).chmod(0o755)
+    return {'PATH': f'{bin_dir}:/usr/bin:/bin'}
+
+
+def _update_runtime(tmp_path, runtime, with_volume, compose=True):
+    inst = tmp_path / 'opt'
+    inst.mkdir()
+    if compose:
+        (inst / 'compose.yml').write_text('services: {}\n')
+    script = '\n'.join([HELPERS, _function('installed_runtime'), _function('update_runtime'), 'update_runtime'])
+    return _run(script, INSTALL_DIR=inst, RUNTIME=runtime, **_fake_runtimes(tmp_path, with_volume))
+
+
+@pytest.mark.parametrize('have', ['docker', 'podman'])
+def test_update_keeps_the_runtime_that_holds_the_database(tmp_path, have):
+    # Docker and Podman both installed: auto must not switch a Docker installation to Podman
+    r = _update_runtime(tmp_path, 'auto', {have})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == have
+
+
+def test_update_refuses_a_runtime_without_the_database(tmp_path):
+    r = _update_runtime(tmp_path, 'podman', {'docker'})
+    assert r.returncode != 0
+    assert 'is in docker, not podman' in r.stderr and r.stdout == ''
+
+
+@pytest.mark.parametrize('volumes', [set(), {'docker', 'podman'}])
+def test_update_asks_for_the_runtime_when_it_is_ambiguous(tmp_path, volumes):
+    r = _update_runtime(tmp_path, 'auto', volumes)
+    assert r.returncode != 0
+    assert '--runtime docker or --runtime podman' in r.stderr and r.stdout == ''
+
+
+@pytest.mark.parametrize('runtime', ['docker', 'podman'])
+def test_update_with_explicit_runtime_when_no_volume_is_found(tmp_path, runtime):
+    r = _update_runtime(tmp_path, runtime, set())
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == runtime
+
+
+def test_update_without_compose_file_is_native(tmp_path):
+    r = _update_runtime(tmp_path, 'auto', {'docker'}, compose=False)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == 'native'
+
+
+def test_update_flow_uses_update_runtime():
+    block = _block('if [[ "$UPDATE" == "yes" ]]; then', 'fi\nelse')
+    assert 'RUNTIME_EFF="$(update_runtime)"' in block
+
+
+@pytest.mark.parametrize(('have', 'expected'), [('docker', 'docker compose'), ('podman', 'podman compose')])
+def test_uninstall_uses_the_compose_of_the_installation(tmp_path, have, expected):
+    with open(UNINSTALL_SH, encoding='utf-8') as f:
+        src = f.read()
+
+    def fn(name):
+        i = src.index(f'{name}() {{')
+        return src[i : src.index('\n}\n', i) + 3]
+
+    script = '\n'.join(['set -euo pipefail', fn('installed_runtime'), fn('detect_compose'), 'detect_compose'])
+    r = _run(script, INSTALL_DIR=tmp_path / 'opt', **_fake_runtimes(tmp_path, {have}))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == expected

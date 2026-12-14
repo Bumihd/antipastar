@@ -51,12 +51,31 @@ header "Pastegate uninstall"
 
 # ── Detect & remove container installation ────────────────────────
 COMPOSE=""
+# Runtime that holds the database volume of the installation (docker or podman);
+# exit 1 if no runtime or both have it.
+installed_runtime() {
+    local vol found=()
+    vol="$(basename "$INSTALL_DIR")_pastegate_db"
+    command -v docker &>/dev/null && docker volume inspect "$vol" &>/dev/null && found+=(docker)
+    command -v podman &>/dev/null && podman volume inspect "$vol" &>/dev/null && found+=(podman)
+    [[ ${#found[@]} -eq 1 ]] || return 1
+    echo "${found[0]}"
+}
+
+# Compose tool of the runtime the installation uses; on a host with Docker and
+# Podman the other runtime's compose would not find the containers.
 detect_compose() {
-    if command -v podman-compose &>/dev/null; then echo "podman-compose";
-    elif podman compose version &>/dev/null 2>&1; then echo "podman compose";
-    elif docker compose version &>/dev/null 2>&1; then echo "docker compose";
-    elif command -v docker-compose &>/dev/null; then echo "docker-compose";
-    else echo ""; fi
+    local rt
+    rt="$(installed_runtime)" || rt=""
+    if [[ "$rt" != docker ]]; then
+        if command -v podman-compose &>/dev/null; then echo "podman-compose"; return
+        elif podman compose version &>/dev/null 2>&1; then echo "podman compose"; return; fi
+    fi
+    if [[ "$rt" != podman ]]; then
+        if docker compose version &>/dev/null 2>&1; then echo "docker compose"; return
+        elif command -v docker-compose &>/dev/null; then echo "docker-compose"; return; fi
+    fi
+    echo ""
 }
 
 if [[ -f "$INSTALL_DIR/compose.yml" ]]; then

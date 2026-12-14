@@ -148,6 +148,13 @@
 - With a German UI the severity badge in the warning ("CRITICAL") and the names and
   descriptions of the built-in rules were English. They are now translated in German;
   Spanish and French were already complete.
+- **Updating a Docker installation on a host that also has Podman switched it to
+  Podman.** `install.sh --update` without `--runtime` picked Podman whenever it was
+  installed. It then started a second stack with an empty database next to the Docker
+  one (the data stayed in the Docker volume). The update now keeps the runtime that
+  holds the database volume, refuses a `--runtime` that does not match it, and asks for
+  `--runtime` when it cannot tell. `uninstall.sh` uses the same check to pick the
+  compose tool.
 
 ### Added
 
