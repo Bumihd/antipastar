@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from app.core.database import SessionLocal
 from app.core.security import hash_device_id
 from app.models.models import AuditLog, Device, UserRole
+from tests.conftest import default_org, org_session
 
 IDENTITY = 'jane.doe@example.com'
 
@@ -31,8 +31,8 @@ def _ingest(client, api_key, identity=IDENTITY):
 
 
 def db_device():
-    with SessionLocal() as s:
-        return s.scalar(select(Device).where(Device.device_hash == hash_device_id('device-uuid-ident')))
+    with org_session(default_org()) as s:
+        return s.scalar(select(Device).where(Device.device_hash == hash_device_id(s, 'device-uuid-ident')))
 
 
 def test_identity_stored_encrypted(client, api_key):

@@ -151,7 +151,7 @@ const en: ApiDoc = {
         lang: '"de" | "en" | "fr" | "es" (optional, default: organisation language)',
         key_id: 'string – UUID of an active base key',
         server_url:
-          'string (optional) – e.g. https://pastegate.example.com or http://10.0.0.10; default: SERVER_URL from .env',
+          'string (optional) – e.g. https://antipastar.example.com or http://10.0.0.10; default: SERVER_URL from .env',
         replace_previous: 'boolean (default false) – revoke earlier deploy keys of this base key',
         report_identity:
           'boolean (default false) – send the browser profile e-mail as device identity; the build then requires the identity permission',
@@ -159,7 +159,7 @@ const en: ApiDoc = {
     },
     data_stats: {
       description:
-        'Aggregated figures of the organisation for external dashboards – available to every role, no personal data. Accepts a personal token (pgr_…, created under **API access**) or a dashboard JWT. Rate limit: 120 requests/minute per token.',
+        'Aggregated figures of the organisation for external dashboards – available to every role, no personal data. Accepts a personal token (apr_…, created under **API access**) or a dashboard JWT. Rate limit: 120 requests/minute per token.',
       query: {
         days: 'integer 1–365 (default 30) – time window incl. today',
       },

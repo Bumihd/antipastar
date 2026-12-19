@@ -234,7 +234,7 @@ export const API_SECTIONS = [
         auth: 'jwt',
         roles: ['admin'],
         body: ['name'],
-        response: '201 Created\n{ "id": "uuid", "key": "pg_..." }',
+        response: '201 Created\n{ "id": "uuid", "key": "ap_..." }',
       },
       {
         id: 'keys_delete',
@@ -326,7 +326,7 @@ export const API_SECTIONS = [
         path: '/api/v1/tokens',
         auth: 'jwt',
         body: ['name', 'expires_in_days'],
-        response: '201 Created\n{ "id": "uuid", "name": "Grafana", "token": "pgr_…", "expires_at": null, … }',
+        response: '201 Created\n{ "id": "uuid", "name": "Grafana", "token": "apr_…", "expires_at": null, … }',
       },
       { id: 'tokens_revoke', method: 'DELETE', path: '/api/v1/tokens/{id}', auth: 'jwt', response: '204 No Content' },
     ],

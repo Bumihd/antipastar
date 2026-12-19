@@ -1,9 +1,10 @@
-// Pastegate – popup.js
+// Antipastar – popup.js
 // Shows status, mode (standalone / paired / managed) and local statistics.
 // The server connection comes from policy or the dashboard build.
 
 document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
+  document.getElementById('product-link').textContent = PRODUCT_NAME;
   await initI18n();
 
   const toggle = document.getElementById('enable-toggle');
@@ -32,15 +33,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       todayBlocked: 0,
       lastDate: '',
     }),
-    chrome.storage.local.get({ server_url: '', api_key: '', pg_policy: null, custom_rules: [], domain_rules: [] }),
+    chrome.storage.local.get(withLegacyKeys(['server_url', 'api_key', AP_POLICY_KEY, 'custom_rules', 'domain_rules'])),
   ]);
+  // Old policy key until background.js has moved it (prefs.js, storedValue)
+  local[AP_POLICY_KEY] = storedValue(local, AP_POLICY_KEY) || null;
   let policy;
   let locked;
   let orgRules;
   // Values written by background.js; they can change while the popup is open
-  // (it asks for a config sync below, right after install pg_policy may be missing)
+  // (it asks for a config sync below, right after install ap_policy may be missing)
   function readOrgState() {
-    policy = local.pg_policy || { mode: 'standalone', enforce: false };
+    policy = local[AP_POLICY_KEY] || { mode: 'standalone', enforce: false };
     // enforce or allow_bypass=false: the user cannot switch protection off
     locked = prefsLocked(policy);
     // Switched off, only the built-in rules pause (content.js, builtinRulesActive)
@@ -49,13 +52,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   readOrgState();
 
   // config.js always takes priority – apply directly
-  if (typeof PASTEGATE_CONFIG !== 'undefined' && PASTEGATE_CONFIG.server_url) {
-    local.server_url = PASTEGATE_CONFIG.server_url;
-    local.api_key = PASTEGATE_CONFIG.api_key;
+  const build = buildConfig();
+  if (build && build.server_url) {
+    local.server_url = build.server_url;
+    local.api_key = build.api_key;
     // Write to storage so background.js has it too
     chrome.storage.local.set({
-      server_url: PASTEGATE_CONFIG.server_url,
-      api_key: PASTEGATE_CONFIG.api_key,
+      server_url: build.server_url,
+      api_key: build.api_key,
     });
   }
 
@@ -79,7 +83,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     toggleManaged.textContent = t('mode_managed');
     toggleManaged.hidden = !locked;
     // Until the organisation's values are known the built-in rules stay active
-    const status = popupStatus({ enabled: sync.enabled, policy: local.pg_policy, orgRules });
+    const status = popupStatus({ enabled: sync.enabled, policy: local[AP_POLICY_KEY], orgRules });
     statusDot.className = 'status-dot' + (status === 'active' ? '' : ' off');
     const statusKey = { active: 'status_active', paused: 'status_paused', paused_org: 'status_paused_org' };
     statusText.textContent = t(statusKey[status]);
@@ -126,7 +130,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const recentList = document.getElementById('recent-list');
   const recentEmpty = document.getElementById('recent-empty');
   const openSettings = document.getElementById('open-settings');
-  let history = (await chrome.storage.local.get({ [PG_HISTORY_KEY]: [] }))[PG_HISTORY_KEY];
+  let history = storedValue(await chrome.storage.local.get(withLegacyKeys([AP_HISTORY_KEY])), AP_HISTORY_KEY) || [];
 
   function renderRecent() {
     document.getElementById('recent-h').textContent = t('popup_recent');
@@ -165,20 +169,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Language change from the options page or new org language from the server
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[PG_LANG_KEY]) setI18nLang(changes[PG_LANG_KEY].newValue);
-    if (changes[PG_HISTORY_KEY]) history = changes[PG_HISTORY_KEY].newValue || [];
-    const orgKeys = ['pg_policy', 'custom_rules', 'domain_rules'].filter(k => changes[k]);
+    if (changes[AP_LANG_KEY]) setI18nLang(changes[AP_LANG_KEY].newValue);
+    if (changes[AP_HISTORY_KEY]) history = changes[AP_HISTORY_KEY].newValue || [];
+    const orgKeys = [AP_POLICY_KEY, 'custom_rules', 'domain_rules'].filter(k => changes[k]);
     for (const k of orgKeys) local[k] = changes[k].newValue;
     if (orgKeys.length) {
       readOrgState();
       renderAll();
       renderIdentity();
     }
-    if (changes[PG_ORG_LANG_KEY] || changes[PG_LANG_KEY]) {
+    if (changes[AP_ORG_LANG_KEY] || changes[AP_LANG_KEY]) {
       renderAll();
       renderIdentity();
     }
-    if (changes[PG_ORG_LANG_KEY] || changes[PG_LANG_KEY] || changes[PG_HISTORY_KEY]) renderRecent();
+    if (changes[AP_ORG_LANG_KEY] || changes[AP_LANG_KEY] || changes[AP_HISTORY_KEY]) renderRecent();
   });
 
   // ── Identity permission ───────────────────────────────────────

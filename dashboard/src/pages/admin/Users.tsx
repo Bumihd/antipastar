@@ -2,6 +2,7 @@ import { useLang } from '../../lib/LangContext'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { users as usersApi } from '../../lib/api'
+import { useAuth } from '../../lib/auth'
 import { Plus, KeyRound, Shield, UserX } from 'lucide-react'
 import { Card, Btn, Alert, Badge } from '../../components/ui/Card'
 
@@ -18,6 +19,7 @@ const ROLE_COLOR: Record<string, string> = {
 export default function Users() {
   const { t } = useLang()
   const navigate = useNavigate()
+  const { user: me } = useAuth()
   const [users, setUsers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -62,8 +64,15 @@ export default function Users() {
         </Btn>
       </div>
 
+      {/* admin_count comes only for org admins; one admin left → lockout risk */}
+      {me?.admin_count === 1 && (
+        <div role="status" style={{ marginBottom: 12 }}>
+          <Alert type="warning">{t('users_single_admin')}</Alert>
+        </div>
+      )}
+
       {error && (
-        <div style={{ marginBottom: 12 }}>
+        <div role="alert" style={{ marginBottom: 12 }}>
           <Alert>{error}</Alert>
         </div>
       )}

@@ -154,7 +154,7 @@ const de: ApiDoc = {
         lang: '"de" | "en" | "fr" | "es" (optional, Standard: Organisationssprache)',
         key_id: 'string – UUID eines aktiven Basis-Keys',
         server_url:
-          'string (optional) – z. B. https://pastegate.example.com oder http://10.0.0.10; Standard: SERVER_URL aus .env',
+          'string (optional) – z. B. https://antipastar.example.com oder http://10.0.0.10; Standard: SERVER_URL aus .env',
         replace_previous: 'boolean (Standard false) – frühere Deploy-Keys dieses Basis-Keys widerrufen',
         report_identity:
           'boolean (Standard false) – E-Mail-Adresse des Browserprofils als Geräte-Identität senden; der Build verlangt dann die Berechtigung identity',
@@ -162,7 +162,7 @@ const de: ApiDoc = {
     },
     data_stats: {
       description:
-        'Aggregierte Kennzahlen der Organisation für externe Dashboards – für jede Rolle, ohne Personenbezug. Akzeptiert einen persönlichen Token (pgr_…, anzulegen unter **API-Zugang**) oder ein Dashboard-JWT. Rate-Limit: 120 Anfragen/Minute pro Token.',
+        'Aggregierte Kennzahlen der Organisation für externe Dashboards – für jede Rolle, ohne Personenbezug. Akzeptiert einen persönlichen Token (apr_…, anzulegen unter **API-Zugang**) oder ein Dashboard-JWT. Rate-Limit: 120 Anfragen/Minute pro Token.',
       query: {
         days: 'integer 1–365 (Standard 30) – Zeitraum inkl. heute',
       },

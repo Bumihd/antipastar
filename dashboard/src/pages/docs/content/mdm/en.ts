@@ -2,7 +2,7 @@ import type { MdmDoc } from './types'
 
 const en: MdmDoc = {
   intro:
-    'How to roll out the Pastegate extension centrally with an MDM system. Users do not need to configure anything — everything is managed centrally.',
+    'How to roll out the {product} extension centrally with an MDM system. Users do not need to configure anything — everything is managed centrally.',
   step1: {
     title: 'Step 1 – Generate the extension package',
     lead: 'In the dashboard under **Build extension**:',
@@ -35,7 +35,7 @@ const en: MdmDoc = {
     optionBSteps: [
       'Unzip the package and pack it as CRX: `chrome://extensions` → Developer mode → Pack extension. Keep the generated .pem file — it determines the extension ID.',
       'Put the .crx file and an update manifest (`updates.xml`) on an internal HTTPS web server',
-      'Force install it with `EXTENSION_ID;https://intranet.example.com/pastegate/updates.xml` (option A, `update_url`, or ExtensionInstallForcelist)',
+      'Force install it with `EXTENSION_ID;https://intranet.example.com/antipastar/updates.xml` (option A, `update_url`, or ExtensionInstallForcelist)',
       'Assign the profile to the target device groups',
     ],
   },

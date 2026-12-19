@@ -11,7 +11,7 @@ const en = {
   audit_actor_system: 'System',
   apiaccess_h1: 'API access',
   apiaccess_intro:
-    'Pull Pastegate figures into your own dashboards – Grafana, Jira, Power BI or scripts. Create a personal token and send it as a Bearer header.',
+    'Pull {product} figures into your own dashboards – Grafana, Jira, Power BI or scripts. Create a personal token and send it as a Bearer header.',
   apiaccess_docs_link: 'API documentation →',
   apiaccess_copy: 'Copy',
   apiaccess_new_h2: 'New token',
@@ -58,12 +58,12 @@ const en = {
   assign_note_placeholder: 'Note (optional, e.g. sales laptop)',
   assign_dev_events: '{count} events',
   assign_no_devices:
-    'No devices registered yet. Devices are captured automatically as soon as the Pastegate extension sends its first event.',
+    'No devices registered yet. Devices are captured automatically as soon as the {product} extension sends its first event.',
   assign_no_viewers:
     'No viewer accounts available. First create an account with the "viewer" role under Users -> Create user.',
   settings_enabled: 'Enabled',
   settings_disabled: 'Disabled',
-  settings_azure_rolemap: 'Role mapping: Azure AD groups are mapped automatically to Pastegate roles. Group names:',
+  settings_azure_rolemap: 'Role mapping: Azure AD groups are mapped automatically to {product} roles. Group names:',
   settings_ldap_rolemap_pre: 'Role mapping via AD groups:',
   settings_ldap_rolemap_post: 'etc. Membership is checked on login.',
   settings_ldap_phase2: 'LDAP configuration will be activated in phase 2 – changes are saved but not yet applied.',
@@ -85,6 +85,7 @@ const en = {
   nav_2fa: 'Set up 2FA',
   nav_assignments: 'Device Assignment',
   nav_logout: 'Sign out',
+  credit_by: 'by',
   sec_overview: 'Overview',
   sec_security: 'Security',
   sec_reporting: 'Reporting',
@@ -276,7 +277,7 @@ const en = {
   build_key_recommendation: 'Recommendation: dedicated key per department or rollout group.',
   build_server_url: 'Server URL',
   build_url_mode_auto: 'Automatic (from .env, with HTTPS auto-detect)',
-  build_url_mode_https_domain: 'HTTPS + domain (e.g. https://pastegate.company.com)',
+  build_url_mode_https_domain: 'HTTPS + domain (e.g. https://antipastar.company.com)',
   build_url_mode_http_domain: 'HTTP + domain (internal testing only!)',
   build_url_mode_https_ip: 'HTTPS + IP address (with self-signed cert)',
   build_url_mode_http_ip: 'HTTP + IP address (e.g. http://10.0.0.10)',
@@ -315,7 +316,7 @@ const en = {
   assign_empty: 'No assignments.',
   devices_empty: 'No devices registered yet.',
   twofa_compatible: 'Compatible with',
-  viewer_intro: 'Pastegate protects your data.',
+  viewer_intro: '{product} protects your data.',
   viewer_all_clear: 'All clear',
   assign_err_pick_both: 'Please select user and device.',
   settings_section_data: 'Data retention',
@@ -328,7 +329,7 @@ const en = {
     'When you try to paste sensitive information (passwords, API keys, credit card numbers) into a website, it is detected and you are warned. These events are logged here – visible only to you.',
   viewer_stat_total: 'Total events',
   viewer_recent: 'Recent events',
-  viewer_no_events: 'No events – Pastegate is active and protecting you.',
+  viewer_no_events: 'No events – {product} is active and protecting you.',
   viewer_unknown_rule: 'Unknown rule',
   status_ignored: 'Ignored',
   status_blocked: 'Blocked',
@@ -347,7 +348,7 @@ const en = {
   setup_subtitle: 'Create the first admin account and configure the extension link.',
   setup_step_token: 'Setup token',
   setup_token_hint:
-    'The token was shown in the terminal at the end of the installation (file /var/lib/pastegate/SETUP_TOKEN).',
+    'The token was shown in the terminal at the end of the installation (file /var/lib/antipastar/SETUP_TOKEN).',
   setup_token_label: 'SETUP_TOKEN',
   setup_step_admin: 'Create admin account',
   setup_username: 'Username',
@@ -577,7 +578,7 @@ const en = {
   siem_delete_confirm:
     'Delete the integration “{name}”? Its queue is deleted with it: {n} queued documents are dropped and never delivered.',
   siem_test_queued:
-    'Test event for “{name}” queued; it is delivered within a few seconds. Check the SIEM for dataset pastegate.test.',
+    'Test event for “{name}” queued; it is delivered within a few seconds. Check the SIEM for dataset antipastar.test.',
   siem_paused_until: 'Paused after failed deliveries until {time}',
   siem_failures: '{n} failed deliveries in a row',
   siem_insecure: 'Unencrypted (TCP/UDP): events are sent in cleartext',
@@ -653,8 +654,20 @@ const en = {
   siem_hint_tls_server_name: 'Name checked in the server certificate. Empty: the host.',
   siem_hint_tls_client_cert_pem: 'For mutual TLS. Needs the client private key below.',
   siem_hint_filename:
-    'A plain file name ending in .jsonl, written to SIEM_FILE_DIR on the server (default /var/log/pastegate).',
+    'A plain file name ending in .jsonl, written to SIEM_FILE_DIR on the server (default /var/log/antipastar).',
   siem_hint_endpoint: 'Logs ingestion endpoint of the data collection endpoint or rule, https://<host> without a path.',
+  login_org_choose: 'Choose an organisation',
+  login_btn_org: 'Continue',
+  org_switch_label: 'Organisation',
+  org_switch_failed: 'Could not switch the organisation.',
+  users_single_admin:
+    'This organisation has only one admin. Give a second person the admin role so nobody gets locked out.',
+  assign_expires: 'expires {date}',
+  viewer_empty_title: 'No devices are assigned to you yet',
+  viewer_empty_body:
+    'Your events appear here once an administrator assigns your device to your account. Ask your IT security team if you expected to see data.',
+  setup_org_name: 'Organisation name (optional)',
+  setup_org_name_hint: 'Shown in the dashboard. You can keep the current name.',
 }
 
 export type MessageKey = keyof typeof en

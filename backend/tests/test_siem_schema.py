@@ -41,8 +41,8 @@ GOLDEN_V1 = {
     'event': {
         'id': '6f0c2b8e-1d4a-4c6f-9b1e-2a3b4c5d6e7f',
         'kind': 'alert',
-        'module': 'pastegate',
-        'dataset': 'pastegate.paste',
+        'module': 'antipastar',
+        'dataset': 'antipastar.paste',
         'category': ['intrusion_detection'],
         'type': ['denied'],
         'action': 'blocked',
@@ -52,12 +52,12 @@ GOLDEN_V1 = {
     'rule': {'id': 'aws_access_key'},
     'url': {'domain': 'claude.ai'},
     'observer': {
-        'vendor': 'Pastegate',
-        'product': 'Pastegate',
+        'vendor': 'Antipastar',
+        'product': 'Antipastar',
         'version': __version__,
-        'hostname': 'pastegate.example.com',
+        'hostname': 'antipastar.example.com',
     },
-    'pastegate': {
+    'antipastar': {
         'device_hash': 'a1b2' + '0' * 60,
         'severity': 'critical',
         'findings': [
@@ -75,8 +75,8 @@ def test_golden_v1():
 
 
 def test_url_hash_only_on_request():
-    assert 'url_hash' not in render(_record())['pastegate']
-    assert render(_record(), include_url_hash=True)['pastegate']['url_hash'] == '9f86' + '0' * 60
+    assert 'url_hash' not in render(_record())['antipastar']
+    assert render(_record(), include_url_hash=True)['antipastar']['url_hash'] == '9f86' + '0' * 60
 
 
 def test_allowed_event_type():
@@ -91,7 +91,7 @@ def test_blocked_hard_is_denied():
 def test_without_host_and_findings():
     doc = render(_record(host=None, findings=()))
     assert 'url' not in doc and 'rule' not in doc and 'severity' not in doc['event']
-    assert doc['pastegate']['severity'] is None and doc['pastegate']['findings'] == []
+    assert doc['antipastar']['severity'] is None and doc['antipastar']['findings'] == []
 
 
 def test_naive_timestamps_are_utc():
@@ -117,9 +117,9 @@ def test_sentinel_projection():
         'Domain': 'claude.ai',
         'DeviceHash': 'a1b2' + '0' * 60,
         'UrlHash': '9f86' + '0' * 60,
-        'Findings': GOLDEN_V1['pastegate']['findings'],
+        'Findings': GOLDEN_V1['antipastar']['findings'],
         'ReceivedAt': '2026-10-27T09:14:07.250000Z',
-        'PastegateVersion': __version__,
+        'AntipastarVersion': __version__,
     }
     assert all('.' not in k and '@' not in k for k in row)
 
@@ -172,7 +172,7 @@ def test_host_is_reduced_to_a_host_name(host, expected):
 def test_rule_id_outside_the_allowed_characters_is_replaced(rule_id, expected):
     doc = render(_record(findings=(Finding(rule_id, Severity.high),)))
     assert doc['rule']['id'] == expected
-    assert doc['pastegate']['findings'] == [{'rule_id': expected, 'severity': 'high'}]
+    assert doc['antipastar']['findings'] == [{'rule_id': expected, 'severity': 'high'}]
     row = to_sentinel(doc)
     assert row['RuleId'] == expected and row['Findings'][0]['rule_id'] == expected
 
@@ -182,7 +182,7 @@ def test_sentinel_projection_checks_documents_queued_before():
     doc = render(_record())
     doc['url'] = {'domain': 'bad host'}
     doc['rule'] = {'id': 'bad id'}
-    doc['pastegate']['findings'] = [{'rule_id': 'bad id', 'severity': 'high'}]
+    doc['antipastar']['findings'] = [{'rule_id': 'bad id', 'severity': 'high'}]
     row = to_sentinel(doc)
     assert row['Domain'] is None and row['RuleId'] == 'invalid'
     assert row['Findings'] == [{'rule_id': 'invalid', 'severity': 'high'}]
@@ -241,12 +241,12 @@ EXAMPLE_RECORDS = {
 
 @pytest.fixture
 def example_renderer(monkeypatch):
-    """As in docs/siem/examples/README.md: SERVER_URL https://pastegate.example.com,
+    """As in docs/siem/examples/README.md: SERVER_URL https://antipastar.example.com,
     observer.version 0.2.0."""
     from app.core.config import get_settings
     from app.siem import schema
 
-    monkeypatch.setattr(get_settings(), 'server_url', 'https://pastegate.example.com')
+    monkeypatch.setattr(get_settings(), 'server_url', 'https://antipastar.example.com')
     monkeypatch.setattr(schema, '__version__', '0.2.0')
 
     def _render(name: str) -> dict:

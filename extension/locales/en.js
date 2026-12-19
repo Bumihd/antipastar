@@ -1,10 +1,10 @@
-// Pastegate – locales/en.js
+// Antipastar – locales/en.js
 // Reference language: every other locale must have exactly these keys (tests/i18n.test.js).
-(globalThis.PG_LOCALES = globalThis.PG_LOCALES || {}).en = {
+(globalThis.AP_LOCALES = globalThis.AP_LOCALES || {}).en = {
   lang_name: 'English',
 
   // Popup
-  popup_title: 'Pastegate',
+  popup_title: '{product}',
   popup_subtitle: 'Clipboard Protection',
   status_active: 'Active',
   status_paused: 'Paused',
@@ -32,7 +32,7 @@
   save_testing: 'Testing…',
 
   // Warn-Overlay
-  warn_title: 'Pastegate',
+  warn_title: '{product}',
   warn_subtitle: 'Sensitive data detected',
   warn_severity_critical: 'Critical',
   warn_severity_high: 'High',
@@ -50,7 +50,7 @@
   reload_hint: 'The extension was updated. Please reload this page (F5) to re-enable protection.',
 
   // Options page, popup history, onboarding
-  opt_title: 'Pastegate settings',
+  opt_title: '{product} settings',
   opt_intro: 'These settings stay in your browser. Nothing is sent anywhere.',
   opt_not_in_effect: 'Not in effect – managed by your organisation',
   opt_intro_server:
@@ -76,7 +76,7 @@
   opt_site_remove: 'Remove',
   opt_site_remove_label: 'Remove exception for {site}',
   opt_cat_h: 'Rule categories',
-  opt_cat_intro: 'Choose which kinds of data Pastegate warns about.',
+  opt_cat_intro: 'Choose which kinds of data {product} warns about.',
   opt_cat_cloud: 'Cloud keys',
   opt_cat_cloud_desc: 'AWS, Google Cloud, Azure and other cloud platforms',
   opt_cat_services: 'Service API keys',
@@ -106,6 +106,10 @@
   opt_hist_clear: 'Clear history',
   opt_hist_cleared: 'History cleared.',
   opt_hist_clear_failed: 'Could not clear the history. Try again in a moment.',
+  opt_about_h: 'About',
+  opt_about_license: 'Open source under the Apache License 2.0',
+  opt_about_source: 'Source code',
+  about_by: 'by',
   opt_hist_col_time: 'Time',
   opt_hist_col_site: 'Website',
   opt_hist_col_rules: 'Rules',
@@ -115,10 +119,10 @@
   action_allowed: 'Pasted anyway',
   popup_recent: 'Recent warnings',
   popup_settings: 'Settings and history',
-  onb_title: 'Pastegate is active',
-  onb_what_h: 'What Pastegate does',
+  onb_title: '{product} is active',
+  onb_what_h: 'What {product} does',
   onb_what:
-    'Before text lands in a website, Pastegate checks it for passwords, API keys and personal data. If it finds something, it asks you first – you decide whether to paste.',
+    'Before text lands in a website, {product} checks it for passwords, API keys and personal data. If it finds something, it asks you first – you decide whether to paste.',
   onb_privacy_h: 'Your privacy',
   onb_privacy_1: 'The check runs entirely in your browser.',
   onb_privacy_2: 'The text you paste is never stored or sent.',

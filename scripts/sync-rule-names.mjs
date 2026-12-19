@@ -15,7 +15,7 @@ const localeDir = join(root, 'extension', 'locales');
 const outFile = join(root, 'dashboard', 'src', 'locales', 'rules.generated.ts');
 const check = process.argv.includes('--check');
 
-const sandbox = { PG_LOCALES: {} };
+const sandbox = { AP_LOCALES: {} };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
@@ -28,8 +28,8 @@ for (const f of files) {
 }
 
 const names = {};
-for (const lang of Object.keys(sandbox.PG_LOCALES).sort()) {
-  const rules = sandbox.PG_LOCALES[lang]?.rules;
+for (const lang of Object.keys(sandbox.AP_LOCALES).sort()) {
+  const rules = sandbox.AP_LOCALES[lang]?.rules;
   if (!rules || typeof rules !== 'object') continue;
   const map = {};
   for (const id of Object.keys(rules).sort()) {

@@ -11,9 +11,9 @@ from app.models.models import (
     EventAction,
     EventFinding,
     PasteEvent,
+    RoleAssignment,
     Severity,
     UserRole,
-    ViewerDeviceAssignment,
 )
 
 IDENTITY = 'jane.doe@example.com'
@@ -23,7 +23,7 @@ IDENTITY = 'jane.doe@example.com'
 def events(db):
     """Two devices, three events; device A has an encrypted identity."""
     now = datetime.now(UTC)
-    a = Device(device_hash='a' * 64, identity_enc=encrypt_identity(IDENTITY), label='Real-Name-Label')
+    a = Device(device_hash='a' * 64, identity_enc=encrypt_identity(db, IDENTITY), label='Real-Name-Label')
     b = Device(device_hash='b' * 64)
     db.add_all([a, b])
     db.flush()
@@ -53,10 +53,10 @@ def bearer(raw):
 # ── Tokens ────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize('role', list(UserRole))
+@pytest.mark.parametrize('role', [r for r in UserRole if r != UserRole.viewer])
 def test_every_role_can_create_token_and_read_stats(client, make_user, login, events, role):
     raw = _token(client, login(make_user(role).username))['token']
-    assert raw.startswith('pgr_')
+    assert raw.startswith('apr_')
     r = client.get('/api/v1/data/stats', headers=bearer(raw))
     assert r.status_code == 200, r.text
     stats = r.json()
@@ -151,10 +151,38 @@ def test_events_forbidden_for_aggregate_only_roles(client, make_user, login, eve
     assert client.get('/api/v1/data/events', headers=bearer(raw)).status_code == 403
 
 
+def test_viewer_without_devices_gets_no_organisation_statistics(client, make_user, login, events):
+    # Behaviour change against 0.2 (decided for 0.3): a viewer without devices
+    # can sign in and use a token, but sees only its (empty) scope
+    raw = _token(client, login(make_user(UserRole.viewer).username))['token']
+    for headers in (bearer(raw), login(make_user(UserRole.viewer).username)):
+        r = client.get('/api/v1/data/stats', headers=headers)
+        assert r.status_code == 200, r.text
+        stats = r.json()
+        assert (stats['total_events'], stats['active_devices'], stats['top_rules'], stats['top_hosts']) == (
+            0,
+            0,
+            [],
+            [],
+        )
+        assert sum(day['total'] for day in stats['trend']) == 0
+        listed = client.get('/api/v1/data/events', headers=headers).json()
+        assert (listed['total'], listed['items']) == (0, [])
+
+
+def test_viewer_statistics_cover_only_assigned_devices(client, db, make_user, login, events):
+    a, _ = events
+    viewer = make_user(UserRole.viewer)
+    db.add(RoleAssignment(user_id=viewer.id, role=UserRole.viewer, scope_type='device', scope_id=a.id))
+    db.commit()
+    stats = client.get('/api/v1/data/stats', headers=login(viewer.username)).json()
+    assert (stats['total_events'], stats['active_devices']) == (2, 1)
+
+
 def test_viewer_sees_only_assigned_devices(client, db, make_user, login, events):
     a, _ = events
     viewer = make_user(UserRole.viewer)
-    db.add(ViewerDeviceAssignment(user_id=viewer.id, device_id=a.id))
+    db.add(RoleAssignment(user_id=viewer.id, role=UserRole.viewer, scope_type='device', scope_id=a.id))
     db.commit()
     raw = _token(client, login(viewer.username))['token']
     body = client.get('/api/v1/data/events', headers=bearer(raw)).json()

@@ -9,6 +9,7 @@ import de from '../locales/de'
 import fr from '../locales/fr'
 import es from '../locales/es'
 import type { Messages } from '../locales/en'
+import { withProduct } from './brand'
 
 export const LANGUAGES = [
   { code: 'de', label: 'Deutsch', messages: de },
@@ -71,6 +72,7 @@ export function makeT(lang: Lang) {
         str = str.split(`{${k}}`).join(String(v))
       }
     }
-    return str
+    // The product name is filled in centrally, so no caller passes it
+    return withProduct(str)
   }
 }

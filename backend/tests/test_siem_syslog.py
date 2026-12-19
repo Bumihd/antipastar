@@ -11,7 +11,7 @@ import time
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -26,7 +26,7 @@ DOC = {
     'schema_version': '1.0',
     'event': {'id': 'e1', 'action': 'blocked', 'created': '2026-10-27T09:14:07.250000Z', 'severity': 4},
     'url': {'domain': 'bücher.example'},
-    'pastegate': {
+    'antipastar': {
         'device_hash': 'a' * 64,
         'severity': 'critical',
         'findings': [{'rule_id': 'aws_access_key', 'severity': 'critical'}],
@@ -45,19 +45,19 @@ def test_rfc5424_message():
     msg = sl.format_message(DOC, _cfg(hostname='pg01'))
     # local4 (20) * 8 + crit (2) = 162
     header, _, body = msg.decode('ascii').partition(' - blocked - ')
-    assert header == '<162>1 2026-10-27T09:14:07.250000Z pg01 pastegate'
+    assert header == '<162>1 2026-10-27T09:14:07.250000Z pg01 antipastar'
     assert json.loads(body) == DOC
     assert '\\u00fc' in body and not msg.startswith(b'\xef\xbb\xbf')  # ASCII JSON, no BOM
     assert b'\n' not in msg
 
 
 def test_hostname_defaults_to_server_url():
-    assert b' pastegate.example.com pastegate ' in sl.format_message(DOC, _cfg())
+    assert b' antipastar.example.com antipastar ' in sl.format_message(DOC, _cfg())
 
 
 @pytest.mark.parametrize('severity,pri', [('critical', 162), ('high', 163), ('medium', 164), ('low', 165), (None, 166)])
 def test_severity_mapping(severity, pri):
-    doc = {**DOC, 'pastegate': {**DOC['pastegate'], 'severity': severity}}
+    doc = {**DOC, 'antipastar': {**DOC['antipastar'], 'severity': severity}}
     assert sl.format_message(doc, _cfg()).startswith(f'<{pri}>1 '.encode())
 
 
@@ -80,13 +80,13 @@ def test_framing_defaults():
 
 def test_udp_size_limit_cuts_findings():
     many = [{'rule_id': f'rule_{i:03d}', 'severity': 'low'} for i in range(50)]
-    doc = {**DOC, 'pastegate': {**DOC['pastegate'], 'findings': many}}
+    doc = {**DOC, 'antipastar': {**DOC['antipastar'], 'findings': many}}
     msg = sl.format_message(doc, _cfg(), max_bytes=sl.UDP_MAX_BYTES)
     assert len(msg) <= sl.UDP_MAX_BYTES
     body = json.loads(msg.decode().split(' - blocked - ', 1)[1])
-    assert body['pastegate']['findings_truncated'] is True
-    assert 0 < len(body['pastegate']['findings']) < 50
-    assert body['pastegate']['findings'] == many[: len(body['pastegate']['findings'])]
+    assert body['antipastar']['findings_truncated'] is True
+    assert 0 < len(body['antipastar']['findings']) < 50
+    assert body['antipastar']['findings'] == many[: len(body['antipastar']['findings'])]
     # Fits already: untouched
     assert b'findings_truncated' not in sl.format_message(DOC, _cfg(), max_bytes=sl.UDP_MAX_BYTES)
 
@@ -423,6 +423,70 @@ def test_unloadable_client_key_is_a_clean_config_error(pki):
     with pytest.raises(ValueError) as err:
         sl.SyslogTransport(cfg, client_key_pem='no key at all')
     assert str(err.value) == sl.CLIENT_KEY_INVALID
+
+
+def _plain(key, private_format) -> str:
+    return key.private_bytes(serialization.Encoding.PEM, private_format, serialization.NoEncryption()).decode()
+
+
+_RSA = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_TRADITIONAL = serialization.PrivateFormat.TraditionalOpenSSL
+_PKCS8 = serialization.PrivateFormat.PKCS8
+
+
+@pytest.mark.parametrize(
+    'pem',
+    [
+        pytest.param(_plain(_RSA, _TRADITIONAL), id='rsa-pkcs1'),
+        pytest.param(_plain(_RSA, _PKCS8), id='rsa-pkcs8'),
+        pytest.param(_plain(ec.generate_private_key(ec.SECP256R1()), _TRADITIONAL), id='ec-sec1'),
+        pytest.param(_plain(ec.generate_private_key(ec.SECP256R1()), _PKCS8), id='ec-pkcs8'),
+        pytest.param(_plain(_RSA, _PKCS8).replace('\n', '\r\n'), id='crlf'),
+    ],
+)
+def test_client_key_problem_accepts_plain_keys(pem):
+    assert sl.client_key_problem(pem) is None
+
+
+@pytest.mark.parametrize('fmt', [_PKCS8, _TRADITIONAL])
+def test_client_key_problem_rejects_encrypted_keys(fmt):
+    assert sl.client_key_problem(_encrypted(_RSA, fmt)) == sl.CLIENT_KEY_ENCRYPTED
+    assert sl.client_key_problem(_encrypted(_key(), fmt)) == sl.CLIENT_KEY_ENCRYPTED
+
+
+def test_client_key_problem_rejects_mismatched_markers():
+    body = _plain(_key(), _PKCS8).splitlines()[1]
+    assert sl.client_key_problem(f'-----BEGIN PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----\n') == (
+        sl.CLIENT_KEY_INVALID
+    )
+
+
+@pytest.mark.parametrize(
+    'pem',
+    [
+        pytest.param('-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n', id='lf'),
+        pytest.param('-----BEGIN RSA PRIVATE KEY-----\r\n-----END RSA PRIVATE KEY-----\r\n', id='crlf'),
+    ],
+)
+def test_client_key_problem_rejects_an_empty_body(pem):
+    """END directly after the BEGIN line: rejected, as by the regex before N-3."""
+    assert sl.client_key_problem(pem) == sl.CLIENT_KEY_INVALID
+
+
+@pytest.mark.parametrize(
+    'pem',
+    [
+        pytest.param('-----BEGIN PRIVATE KEY-----\n' * 2340, id='repeated-begin'),
+        pytest.param('-----BEGIN PRIVATE KEY-----\n' + 'A\n-----END RSA PRIVATE KEY-----\n' * 2000, id='wrong-end'),
+        pytest.param('-----BEGIN PRIVATE KEY-----\n' + 'A' * 65000, id='no-end'),
+    ],
+)
+def test_client_key_problem_is_fast_on_large_input(pem):
+    """N-3: with '.+?' the repeated-begin input took about 2 s at 64 KB (quadratic)."""
+    assert 60000 < len(pem) <= 65536
+    start = time.perf_counter()
+    assert sl.client_key_problem(pem) == sl.CLIENT_KEY_INVALID
+    assert time.perf_counter() - start < 0.5
 
 
 def test_worker_pauses_an_integration_with_an_encrypted_key(pki, db):

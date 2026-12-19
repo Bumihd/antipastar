@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════
-// Pastegate — editor-detect.js
+// Antipastar — editor-detect.js
 // Detects the editor type from typical DOM markers.
 // Loaded BEFORE content.js (manifest content_scripts) and exposes the
 // function globally. Also usable via module.exports for Node tests

@@ -1,6 +1,6 @@
-# Contributing to Pastegate
+# Contributing to Antipastar
 
-Thanks for your interest in improving Pastegate. This guide covers local setup
+Thanks for your interest in improving Antipastar. This guide covers local setup
 and the checks CI runs on every change.
 
 ## Repository layout
@@ -73,15 +73,16 @@ Ubuntu 22.04 (Python 3.10, so the installer provides Python 3.13) and 24.04, Doc
 Podman on 24.04. `upgrade` installs the previous release with test data and updates it
 from the release package of the change; `fresh` installs the package directly. Node.js
 is removed first in both cases. The script removes Node.js and installs into
-`/opt/pastegate`, so it refuses to run outside CI or a container unless you set
-`PASTEGATE_THROWAWAY_HOST=yes` on a disposable machine. For native runs,
-`PASTEGATE_EXPECT_UV=yes` (or `no`) also checks whether the installer had to provide
-Python with uv. Run it as root:
+`/opt/antipastar`, so it refuses to run outside CI or a container unless you set
+`ANTIPASTAR_THROWAWAY_HOST=yes` on a disposable machine. For native runs,
+`ANTIPASTAR_EXPECT_UV=yes` (or `no`) also checks whether the installer had to provide
+Python with uv. The former names `PASTEGATE_THROWAWAY_HOST` and `PASTEGATE_EXPECT_UV`
+are still read, with a warning. Run it as root:
 
 ```bash
 scripts/build-release.sh HEAD /tmp
-sudo PASTEGATE_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/pastegate-HEAD.zip   # or podman, docker
-sudo PASTEGATE_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/pastegate-HEAD.zip --fresh
+sudo ANTIPASTAR_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/antipastar-HEAD.zip   # or podman, docker
+sudo ANTIPASTAR_THROWAWAY_HOST=yes bash scripts/ci/upgrade-test.sh native /tmp/antipastar-HEAD.zip --fresh
 ```
 
 ## Conventions

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pastegate — Node tests for editor detection (editor-detect.js),
+// Antipastar — Node tests for editor detection (editor-detect.js),
 // detection rules (content.js) and organization rules (custom-rules.js).
 // Runs without a browser: minimal element mocks instead of jsdom.
 // Usage: node extension/tests/detect.test.js   (exit code 1 on failures)
@@ -391,7 +391,7 @@ check('setCustomRules(undefined): no organization rules', scanText(text).filter(
 // ── User settings and policy (prefs.js) ───────────────────────────
 // Every built-in rule has exactly one category; categories only name real rules
 const catCounts = {};
-for (const ids of Object.values(P.PG_CATEGORIES)) for (const id of ids) catCounts[id] = (catCounts[id] || 0) + 1;
+for (const ids of Object.values(P.AP_CATEGORIES)) for (const id of ids) catCounts[id] = (catCounts[id] || 0) + 1;
 check(
   'categories: every built-in rule in exactly one category',
   RULES.filter(r => catCounts[r.id] !== 1).map(r => r.id),
@@ -421,13 +421,13 @@ check(
   { sites: { 'example.com': 0 }, off_categories: ['cloud'], min_severity: 'low' },
 );
 {
-  // More site exceptions than allowed: the first PG_SITES_MAX in sorted order stay,
+  // More site exceptions than allowed: the first AP_SITES_MAX in sorted order stay,
   // whatever order they were stored in
-  const names = Array.from({ length: P.PG_SITES_MAX + 5 }, (_, i) => `s${String(i).padStart(3, '0')}.example`);
+  const names = Array.from({ length: P.AP_SITES_MAX + 5 }, (_, i) => `s${String(i).padStart(3, '0')}.example`);
   const kept = P.normalizePrefs({ sites: Object.fromEntries([...names].reverse().map(n => [n, 0])) }).sites;
   check(
-    'normalizePrefs: at most PG_SITES_MAX site exceptions, the first ones sorted',
-    [P.PG_SITES_MAX, Object.keys(kept).length, Object.keys(kept).sort()[0], kept[names[P.PG_SITES_MAX]]],
+    'normalizePrefs: at most AP_SITES_MAX site exceptions, the first ones sorted',
+    [P.AP_SITES_MAX, Object.keys(kept).length, Object.keys(kept).sort()[0], kept[names[P.AP_SITES_MAX]]],
     [200, 200, names[0], undefined],
   );
 }
@@ -457,7 +457,7 @@ check(
 const NOW = 1_800_000_000_000;
 const free = { mode: 'standalone', enforce: false, allow_bypass: true };
 const alwaysOff = { sites: { 'chat.example.com': 0 }, off_categories: [], min_severity: 'low' };
-const hourOff = { sites: { '*.example.com': NOW + P.PG_HOUR_MS }, off_categories: [], min_severity: 'low' };
+const hourOff = { sites: { '*.example.com': NOW + P.AP_HOUR_MS }, off_categories: [], min_severity: 'low' };
 const decide = (o = {}) =>
   P.siteDecision({ orgMode: null, policy: free, prefs: P.defaultPrefs(), host: 'chat.example.com', now: NOW, ...o });
 
@@ -473,7 +473,7 @@ check('always off: built-in rules off, organisation rules still scanned', decide
 check('off for 1 h (wildcard): built-in rules off', builtinOn(decide({ prefs: hourOff })), false);
 check(
   'off for 1 h, expired: built-in rules on',
-  builtinOn(decide({ prefs: hourOff, now: NOW + P.PG_HOUR_MS + 1 })),
+  builtinOn(decide({ prefs: hourOff, now: NOW + P.AP_HOUR_MS + 1 })),
   true,
 );
 check(
@@ -524,17 +524,17 @@ const hourAt = until => ({ sites: { 'chat.example.com': until }, off_categories:
 check(
   'off for 1 h: end time within an hour plus skew is active',
   [
-    P.siteException(hourAt(NOW + P.PG_HOUR_MS), 'chat.example.com', NOW) !== null,
-    P.siteException(hourAt(NOW + P.PG_HOUR_MS + SKEW), 'chat.example.com', NOW) !== null,
+    P.siteException(hourAt(NOW + P.AP_HOUR_MS), 'chat.example.com', NOW) !== null,
+    P.siteException(hourAt(NOW + P.AP_HOUR_MS + SKEW), 'chat.example.com', NOW) !== null,
   ],
   [true, true],
 );
 check(
   'off for 1 h: end time further ahead counts as expired',
   [
-    P.siteException(hourAt(NOW + P.PG_HOUR_MS + SKEW + 1), 'chat.example.com', NOW),
-    P.siteException(hourAt(NOW + 365 * 24 * P.PG_HOUR_MS), 'chat.example.com', NOW),
-    decide({ prefs: hourAt(NOW + 10 * P.PG_HOUR_MS) }).scan,
+    P.siteException(hourAt(NOW + P.AP_HOUR_MS + SKEW + 1), 'chat.example.com', NOW),
+    P.siteException(hourAt(NOW + 365 * 24 * P.AP_HOUR_MS), 'chat.example.com', NOW),
+    decide({ prefs: hourAt(NOW + 10 * P.AP_HOUR_MS) }).scan,
   ],
   [null, null, true],
 );
@@ -544,7 +544,7 @@ check(
     P.siteExceptionActive(0, NOW),
     P.siteExceptionActive(NOW - 1, NOW),
     P.siteExceptionActive(NOW + 1, NOW),
-    P.siteExceptionActive(NOW + 2 * P.PG_HOUR_MS, NOW),
+    P.siteExceptionActive(NOW + 2 * P.AP_HOUR_MS, NOW),
   ],
   [true, false, true, false],
 );
@@ -751,6 +751,150 @@ let hist = [];
 for (let i = 0; i < 60; i++) hist = P.addToHistory(hist, { ts: i });
 check('history keeps the last 50, newest first', [hist.length, hist[0].ts, hist[49].ts], [50, 59, 10]);
 
+// ── Compatibility with 0.2 (product name Pastegate) ───────────────
+// Fake chrome.storage area with the promise API; ops records every set/remove.
+function fakeArea(initial = {}, ops = []) {
+  const data = structuredClone(initial);
+  return {
+    data,
+    ops,
+    async get(keys) {
+      const out = {};
+      for (const k of keys) if (k in data) out[k] = structuredClone(data[k]);
+      return out;
+    },
+    async set(items) {
+      ops.push(['set', Object.keys(items)]);
+      Object.assign(data, structuredClone(items));
+    },
+    async remove(keys) {
+      ops.push(['remove', keys]);
+      for (const k of keys) delete data[k];
+    },
+  };
+}
+
+const oldPrefs = { sites: { 'chat.example.com': 0 }, off_categories: ['payment'], min_severity: 'high' };
+const oldHistory = [{ ts: 1, host: 'a.example', action: 'blocked', rules: [{ id: 'iban', severity: 'high' }] }];
+const oldPolicy = { mode: 'managed', enforce: true, allow_bypass: false, org_rules_known: true };
+
+check(
+  'new storage key names',
+  [P.AP_PREFS_KEY, P.AP_HISTORY_KEY, P.AP_POLICY_KEY],
+  ['ap_prefs', 'ap_history', 'ap_policy'],
+);
+check('withLegacyKeys adds the old names', P.withLegacyKeys(['enabled', 'ap_prefs', 'ap_policy']), [
+  'enabled',
+  'ap_prefs',
+  'ap_policy',
+  'pg_prefs',
+  'pg_policy',
+]);
+check(
+  'storedValue: new key wins, old key only while the new one is missing',
+  [
+    P.storedValue({ ap_prefs: 'new', pg_prefs: 'old' }, 'ap_prefs'),
+    P.storedValue({ pg_prefs: 'old' }, 'ap_prefs'),
+    P.storedValue({ ap_prefs: null, pg_prefs: 'old' }, 'ap_prefs'),
+    P.storedValue({ ap_history: [], pg_history: ['old'] }, 'ap_history'),
+    P.storedValue({}, 'ap_policy'),
+    P.storedValue({ other: 1 }, 'other'),
+  ],
+  ['new', 'old', 'old', [], undefined, 1],
+);
+
+// config.js: ANTIPASTAR_CONFIG, else PASTEGATE_CONFIG (builds from before the rename)
+check('buildConfig: none', P.buildConfig(), null);
+globalThis.PASTEGATE_CONFIG = { server_url: 'https://old.example', lang: 'de' };
+check('buildConfig: old PASTEGATE_CONFIG is read', P.buildConfig(), { server_url: 'https://old.example', lang: 'de' });
+globalThis.ANTIPASTAR_CONFIG = { server_url: 'https://new.example' };
+check('buildConfig: ANTIPASTAR_CONFIG wins', P.buildConfig(), { server_url: 'https://new.example' });
+delete globalThis.PASTEGATE_CONFIG;
+check('buildConfig: ANTIPASTAR_CONFIG alone', P.buildConfig(), { server_url: 'https://new.example' });
+delete globalThis.ANTIPASTAR_CONFIG;
+
+// Managed policy keys are rolled out by GPO/Intune: they must never change.
+const schema = JSON.parse(
+  require('fs').readFileSync(require('path').join(__dirname, '../policy/managed_schema.json'), 'utf8'),
+);
+check('managed policy keys unchanged', Object.keys(schema.properties), [
+  'server_url',
+  'api_key',
+  'lang',
+  'user_identity',
+  'enforce',
+  'allow_bypass',
+  'report_identity',
+  'domain_rules',
+  'custom_rules',
+]);
+
+async function compatTests() {
+  // Update in place from 0.2: everything is moved, nothing lost
+  const ops = [];
+  const sync = fakeArea({ pg_prefs: oldPrefs, enabled: false }, ops);
+  const local = fakeArea({ pg_history: oldHistory, pg_policy: oldPolicy, device_id: 'd1' }, ops);
+  await P.migrateLegacyStorage({ sync, local });
+  check('migration: prefs copied, old sync key kept', [sync.data.ap_prefs, sync.data.pg_prefs], [oldPrefs, oldPrefs]);
+  check(
+    'migration: history and policy moved, old local keys removed',
+    [local.data.ap_history, local.data.ap_policy, 'pg_history' in local.data, 'pg_policy' in local.data],
+    [oldHistory, oldPolicy, false, false],
+  );
+  check('migration: other keys untouched', [sync.data.enabled, local.data.device_id], [false, 'd1']);
+  check(
+    'migration: old local keys removed only after the copy',
+    ops.filter(o => o[1].some(k => k.endsWith('_history') || k.endsWith('_policy'))),
+    [
+      ['set', ['ap_history', 'ap_policy']],
+      ['remove', ['pg_history', 'pg_policy']],
+    ],
+  );
+
+  // Second run (next service worker start): no change, no write
+  const before = JSON.stringify([sync.data, local.data]);
+  ops.length = 0;
+  await P.migrateLegacyStorage({ sync, local });
+  check('migration: second run changes nothing', [JSON.stringify([sync.data, local.data]) === before, ops], [true, []]);
+
+  // A new value is never overwritten by the old one
+  const sync2 = fakeArea({ pg_prefs: oldPrefs, ap_prefs: { sites: {} } });
+  const local2 = fakeArea({ pg_history: oldHistory, ap_history: [] });
+  await P.migrateLegacyStorage({ sync: sync2, local: local2 });
+  check(
+    'migration: existing new keys win, old local key still removed',
+    [sync2.data.ap_prefs, local2.data.ap_history, 'pg_history' in local2.data, sync2.data.pg_prefs],
+    [{ sites: {} }, [], false, oldPrefs],
+  );
+
+  // Fresh install: nothing to do
+  const sync3 = fakeArea();
+  const local3 = fakeArea();
+  await P.migrateLegacyStorage({ sync: sync3, local: local3 });
+  check('migration: fresh install writes nothing', [sync3.ops, local3.ops, sync3.data, local3.data], [[], [], {}, {}]);
+
+  // A failing write (e.g. quota) keeps the old keys for the next attempt
+  const local4 = fakeArea({ pg_history: oldHistory });
+  local4.set = async () => {
+    throw new Error('QUOTA_BYTES quota exceeded');
+  };
+  let failed = false;
+  try {
+    await P.migrateLegacyStorage({ sync: fakeArea(), local: local4 });
+  } catch {
+    failed = true;
+  }
+  check('migration: failed copy keeps the old key', [failed, local4.data.pg_history], [true, oldHistory]);
+}
+
 // ── Result ────────────────────────────────────────────────────────
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail === 0 ? 0 : 1);
+compatTests().then(
+  () => {
+    console.log(`\n${pass} passed, ${fail} failed`);
+    process.exit(fail === 0 ? 0 : 1);
+  },
+  e => {
+    console.error(e);
+    process.exit(1);
+  },
+);

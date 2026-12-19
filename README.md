@@ -1,12 +1,15 @@
-# Pastegate
+# Antipastar
 
-> **Alpha version (0.2.0-alpha.1).** It works, but it is not finished.
+Antipastar (pronounced an-tee-PAS-tar), formerly Pastegate. Updating an installation
+of the old name: [docs/upgrade-antipastar.md](docs/upgrade-antipastar.md).
+
+> **Alpha version (0.3.0-alpha.1).** It works, but it is not finished.
 > Things can still change before version 1.0. Make a backup before you update.
 
-Pastegate stops people from pasting secrets into websites by accident.
+Antipastar stops people from pasting secrets into websites by accident.
 
 Example: someone copies a password or an API key and pastes it into ChatGPT.
-Pastegate sees the secret **before** it is pasted and shows a warning.
+Antipastar sees the secret **before** it is pasted and shows a warning.
 The user can cancel, or paste anyway (if you allow it).
 
 It has two parts:
@@ -14,7 +17,7 @@ It has two parts:
 1. **A browser extension** (Chrome, Edge). It checks what you paste.
 2. **A server** you run yourself. It collects the warnings and shows them in a dashboard.
 
-Website: https://pastegate.zerotrustlab.dev
+Website: https://antipastar.zerotrustlab.dev
 
 ## What gets detected
 
@@ -57,13 +60,13 @@ You need:
 - a domain name or IP address that the users' computers can reach
 
 Download the release package from the
-[releases page](https://github.com/Bumihd/pastegate/releases). It contains the built
+[releases page](https://github.com/Bumihd/antipastar/releases). It contains the built
 dashboard, so the server needs no Node.js:
 
 ```bash
-curl -LO https://github.com/Bumihd/pastegate/releases/download/v<version>/pastegate-v<version>.zip
-unzip pastegate-v<version>.zip
-cd pastegate
+curl -LO https://github.com/Bumihd/antipastar/releases/download/v<version>/antipastar-v<version>.zip
+unzip antipastar-v<version>.zip
+cd antipastar
 sudo bash install.sh
 ```
 
@@ -76,7 +79,7 @@ The installer asks for your domain and how you want HTTPS:
 - Let's Encrypt
 - self-signed
 - behind a reverse proxy or gateway that already handles HTTPS
-  (for example a load balancer or Cloudflare). Pastegate itself then only serves HTTP.
+  (for example a load balancer or Cloudflare). Antipastar itself then only serves HTTP.
   The installer also asks for the proxy's IP address, so the logs show the real user IPs.
 
 It uses Podman or Docker if available, otherwise it installs everything directly.
@@ -88,7 +91,7 @@ It uses Podman or Docker if available, otherwise it installs everything directly
 - Otherwise (for example Ubuntu 22.04 with Python 3.10) it downloads
   [uv](https://docs.astral.sh/uv/) in a pinned version from its GitHub release, checks the
   archive against the SHA-256 values in `install.sh` and stops on a mismatch. uv then
-  installs exactly the pinned Python (3.13.18) into `/opt/pastegate/python`; uv checks
+  installs exactly the pinned Python (3.13.18) into `/opt/antipastar/python`; uv checks
   that download against its built-in checksums.
 - Without access to github.com (offline or behind a strict proxy), install a newer
   Python from the distribution first and run the installer again, for example on
@@ -166,13 +169,14 @@ install.sh   installer
 
 ## License
 
-Pastegate is open source under the [Apache License 2.0](LICENSE).
+Copyright 2026 [Bumihd](https://github.com/Bumihd).
+Antipastar is open source under the [Apache License 2.0](LICENSE).
 
 In short:
 
-- You can use Pastegate for free, also in your company.
+- You can use Antipastar for free, also in your company.
 - You can change it, share it and sell it.
 - If you share or sell it, you must include the [LICENSE](LICENSE) and [NOTICE](NOTICE) files,
-  so the original author (Bumihd) stays named.
+  so the original author ([Bumihd](https://github.com/Bumihd)) stays named.
 
 This short version is not legal advice. The [LICENSE](LICENSE) file is what counts.

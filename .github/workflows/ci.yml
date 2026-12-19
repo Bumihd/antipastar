@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # feat/** only counts in the private CI repository (see the job conditions);
+    # in the public repository only main and pull requests run
+    branches: [main, 'feat/**']
   pull_request:
 
 permissions:
@@ -11,22 +13,41 @@ permissions:
 jobs:
   backend:
     name: Backend (tests)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: pastegate
-          POSTGRES_PASSWORD: pastegate
+          # the image's superuser only sets up the roles; pastegate owns the database
+          # without superuser rights, as in production (check-db refuses a superuser owner)
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: pastegate_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U pastegate"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      # owner of the tables (migrations) and the login of the app (CI-only passwords)
       TEST_DATABASE_URL: postgresql://pastegate:pastegate@localhost:5432/pastegate_test
+      TEST_APP_DB_PASSWORD: pastegate-test-app
+      TEST_APP_DATABASE_URL: postgresql://pastegate_test_app:pastegate-test-app@localhost:5432/pastegate_test
     steps:
       - uses: actions/checkout@v7
+      # The app logs in as a role of its own (no owner, no superuser, NOBYPASSRLS),
+      # as install.sh sets it up; the service user above owns the tables and migrates.
+      - name: Owner and app login roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d pastegate_test -v ON_ERROR_STOP=1 -v pw="$TEST_APP_DB_PASSWORD" << 'SQL'
+          CREATE ROLE pastegate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD 'pastegate';
+          ALTER DATABASE pastegate_test OWNER TO pastegate;
+          CREATE ROLE pastegate_test_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT PASSWORD :'pw';
+          REVOKE CONNECT ON DATABASE pastegate_test FROM PUBLIC;
+          GRANT CONNECT ON DATABASE pastegate_test TO pastegate, pastegate_test_app;
+          SQL
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -37,29 +58,101 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
-      # Fresh installs go through create_all + stamp head, existing systems through
-      # alembic upgrade. The newer migrations are rolled back and re-applied on top
-      # of the model schema; afterwards schema and models must be identical.
+      # Alembic is the only source of the schema (functions and row-level security
+      # exist only in the migrations): upgrade an empty database, roll the newer
+      # migrations back and forward again; schema and models must match each time.
       - name: Migrations roundtrip
         working-directory: backend
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          APP_DB_ROLE: pastegate_test_app
           SECRET_KEY: ci-only-secret-key-0000000000000000000000000000000000000000
           HMAC_SALT: ci-only-hmac-salt-00000000000000000000000000000000000000000
         run: |
-          python -c "from app.core.database import Base, engine; import app.models.models; Base.metadata.create_all(engine)"
-          alembic stamp head
+          alembic upgrade head
+          alembic check
           alembic downgrade 0004_event_host
           alembic upgrade head
           alembic check
-          python -c "from app.core.database import Base, engine; import app.models.models; Base.metadata.drop_all(engine)"
-          psql "$DATABASE_URL" -c "DROP TABLE IF EXISTS alembic_version"
+          alembic downgrade base
+          psql "$DATABASE_URL" -c "DROP OWNED BY pastegate"
       - name: Tests
         working-directory: backend
         run: python -m pytest -q
 
+  installer-sql-pg14:
+    # The database part of install.sh on the oldest PostgreSQL we support natively
+    # (Ubuntu 22.04: 14, where schema public belongs to postgres and PUBLIC may
+    # create in it). The owner is a plain login that owns the database, as the
+    # native installer creates it; app_role_sql is taken from install.sh itself.
+    name: Installer SQL (PostgreSQL 14)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:14-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      # CI-only passwords
+      OWNER_DB_PASSWORD: pastegate-owner-ci
+      APP_DB_PASSWORD: pastegate-app-ci
+      MIGRATION_DATABASE_URL: postgresql://pastegate:pastegate-owner-ci@localhost:5432/pastegate
+      DATABASE_URL: postgresql://pastegate_app:pastegate-app-ci@localhost:5432/pastegate
+      SECRET_KEY: ci-only-secret-key-0000000000000000000000000000000000000000
+      HMAC_SALT: ci-only-hmac-salt-00000000000000000000000000000000000000000
+      # CI-only key-encryption key (app.cli migrate creates the data keys with it)
+      DATA_KEK: c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install backend
+        run: pip install -r backend/requirements.txt
+      - name: Owner role and database (as install.sh, native)
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -v pw="$OWNER_DB_PASSWORD" << 'SQL'
+          CREATE ROLE pastegate LOGIN PASSWORD :'pw';
+          CREATE DATABASE pastegate OWNER pastegate;
+          SQL
+          psql -X -d pastegate -Atc "select nspowner::regrole from pg_namespace where nspname = 'public'"
+      - name: Role SQL, migrate, check-db (twice, idempotent)
+        working-directory: backend
+        run: |
+          # app_role_sql exactly as install.sh has it (a function from 'name() {' to '}')
+          awk '/^app_role_sql\(\) \{/ { on = 1 } on { print } on && /^}$/ { exit }' ../install.sh > "$RUNNER_TEMP/role_sql.sh"
+          grep -q 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' "$RUNNER_TEMP/role_sql.sh"
+          . "$RUNNER_TEMP/role_sql.sh"
+          for run in 1 2; do
+            echo "== run $run"
+            app_role_sql pastegate_app "$APP_DB_PASSWORD" pastegate | psql -X -q -v ON_ERROR_STOP=1 -d pastegate
+            python -m app.cli migrate
+            python -m app.cli check-db
+          done
+      - name: The app login cannot create objects in schema public
+        run: |
+          export PGUSER=pastegate_app PGPASSWORD="$APP_DB_PASSWORD"
+          test "$(psql -X -d pastegate -Atc 'select current_user')" = pastegate_app
+          if out="$(psql -X -d pastegate -c 'CREATE TABLE public.ci_probe (x int)' 2>&1)"; then
+            echo "pastegate_app could create a table in schema public"; exit 1
+          fi
+          echo "$out" | grep -q 'permission denied for schema public'
+          echo "ok: $out"
+
   dashboard:
     name: Dashboard (typecheck + build)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -83,6 +176,7 @@ jobs:
 
   lint:
     name: Lint and formatting
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -112,24 +206,44 @@ jobs:
 
   dashboard-smoke:
     name: Dashboard (every role against the real backend)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: pastegate
-          POSTGRES_PASSWORD: pastegate
+          # the image's superuser only sets up the roles; pastegate owns the database
+          # without superuser rights, as in production (check-db refuses a superuser owner)
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: pastegate_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U pastegate"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      # owner (migrations, test data) and the login of the backend (CI-only passwords)
       DATABASE_URL: postgresql://pastegate:pastegate@localhost:5432/pastegate_test
+      TEST_APP_DB_PASSWORD: pastegate-test-app
+      APP_DATABASE_URL: postgresql://pastegate_test_app:pastegate-test-app@localhost:5432/pastegate_test
       SECRET_KEY: ci-only-secret-key-0000000000000000000000000000000000000000
       HMAC_SALT: ci-only-hmac-salt-00000000000000000000000000000000000000000
+      DATA_KEK: c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1
     steps:
       - uses: actions/checkout@v7
+      # The app logs in as a role of its own (no owner, no superuser, NOBYPASSRLS),
+      # as install.sh sets it up; the service user above owns the tables and migrates.
+      - name: Owner and app login roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d pastegate_test -v ON_ERROR_STOP=1 -v pw="$TEST_APP_DB_PASSWORD" << 'SQL'
+          CREATE ROLE pastegate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD 'pastegate';
+          ALTER DATABASE pastegate_test OWNER TO pastegate;
+          CREATE ROLE pastegate_test_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT PASSWORD :'pw';
+          REVOKE CONNECT ON DATABASE pastegate_test FROM PUBLIC;
+          GRANT CONNECT ON DATABASE pastegate_test TO pastegate, pastegate_test_app;
+          SQL
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -157,6 +271,7 @@ jobs:
 
   package:
     name: Release package
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -170,23 +285,26 @@ jobs:
       - name: Package contains the dashboard build of its version
         working-directory: ${{ runner.temp }}
         run: |
-          unzip -q pastegate-HEAD.zip
-          test -f pastegate/backend/static/index.html
-          version="$(node -p "require('./pastegate/dashboard/package.json').version")"
-          grep -q "\"version\": \"$version\"" pastegate/backend/static/build-info.json
-          test ! -e pastegate/dashboard/node_modules
-          test ! -e pastegate/docs/TASK.md
+          unzip -q antipastar-HEAD.zip
+          test -f antipastar/backend/static/index.html
+          version="$(node -p "require('./antipastar/dashboard/package.json').version")"
+          grep -q "\"version\": \"$version\"" antipastar/backend/static/build-info.json
+          test ! -e antipastar/dashboard/node_modules
+          test ! -e antipastar/docs/TASK.md
       - uses: actions/upload-artifact@v7
         with:
           name: release-package
-          path: ${{ runner.temp }}/pastegate-HEAD.zip
+          path: ${{ runner.temp }}/antipastar-HEAD.zip
           retention-days: 3
 
   install:
-    # install.sh on a fresh runner without Node.js. upgrade: the previous release with
-    # test data, then --update from the package of this commit. fresh: the package
-    # installed directly, setup wizard, events. Native and container runtimes.
-    name: Install ${{ matrix.mode }} (${{ matrix.runtime }}, ${{ matrix.os }})
+    # install.sh on a fresh runner without Node.js. upgrade: a previous release with
+    # test data (the last one and 0.1.1-alpha.1), then --update from the package of
+    # this commit; both start from the former name Pastegate, so the move to the new
+    # names is tested on every runtime. fresh: the package installed directly, setup
+    # wizard, events. Native (Ubuntu 22.04 and 24.04) and container runtimes.
+    # One job passes the former environment variable names (PASTEGATE_*).
+    name: Install ${{ matrix.mode }}${{ matrix.from && format(' from {0}', matrix.from) || '' }} (${{ matrix.runtime }}, ${{ matrix.os }})
     needs: [package, backend, extension]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -195,12 +313,17 @@ jobs:
       matrix:
         include:
           # 22.04 has Python 3.10: install.sh provides Python 3.13 with uv
-          - { os: ubuntu-22.04, runtime: native, mode: upgrade, expect_uv: 'yes' }
+          - { os: ubuntu-22.04, runtime: native, mode: upgrade, from: 0.2.0-alpha.1, expect_uv: 'yes' }
+          - { os: ubuntu-22.04, runtime: native, mode: upgrade, from: 0.1.1-alpha.1, expect_uv: 'yes', legacy_env: true }
           - { os: ubuntu-22.04, runtime: native, mode: fresh, expect_uv: 'yes' }
-          - { os: ubuntu-24.04, runtime: native, mode: upgrade, expect_uv: 'no' }
-          - { os: ubuntu-24.04, runtime: docker, mode: upgrade }
+          - { os: ubuntu-24.04, runtime: native, mode: upgrade, from: 0.2.0-alpha.1, expect_uv: 'no' }
+          - { os: ubuntu-24.04, runtime: native, mode: upgrade, from: 0.1.1-alpha.1, expect_uv: 'no' }
+          - { os: ubuntu-24.04, runtime: native, mode: fresh, expect_uv: 'no' }
+          - { os: ubuntu-24.04, runtime: docker, mode: upgrade, from: 0.2.0-alpha.1 }
+          - { os: ubuntu-24.04, runtime: docker, mode: upgrade, from: 0.1.1-alpha.1 }
           - { os: ubuntu-24.04, runtime: docker, mode: fresh }
-          - { os: ubuntu-24.04, runtime: podman, mode: upgrade }
+          - { os: ubuntu-24.04, runtime: podman, mode: upgrade, from: 0.2.0-alpha.1 }
+          - { os: ubuntu-24.04, runtime: podman, mode: upgrade, from: 0.1.1-alpha.1 }
           - { os: ubuntu-24.04, runtime: podman, mode: fresh }
     steps:
       - uses: actions/checkout@v7
@@ -213,25 +336,70 @@ jobs:
           python3 --version; node --version || true
           docker --version; docker compose version || true
           podman --version || true; podman-compose --version || true
-      - name: Upgrade test
+      # nginx listens on 0.0.0.0:80/443; any IPv4 listener on those ports (also on a
+      # loopback alias such as 127.0.0.2) or an IPv6 wildcard listener blocks it.
+      # Some hosted runners start GitHub's egress listener (egress-outbound-proxy.service)
+      # on 127.0.0.2:443 without any firewall rule using it: stop it, then check that the
+      # network still works. Every other conflict fails here, before the install.
+      - name: Ports 80 and 443 free
         run: |
-          sudo PASTEGATE_THROWAWAY_HOST=yes PASTEGATE_EXPECT_UV=${{ matrix.expect_uv || '' }} \
-            bash scripts/ci/upgrade-test.sh ${{ matrix.runtime }} "$RUNNER_TEMP/pastegate-HEAD.zip" \
-            ${{ matrix.mode == 'fresh' && '--fresh' || '' }}
+          conflicts() {
+            sudo ss -Hltnp '( sport = :80 or sport = :443 )' \
+              | awk '{ a = $4; sub(/:[0-9]+$/, "", a); if (a !~ /^\[/ || a == "[::]" || a == "*") print }'
+          }
+          busy="$(conflicts)"
+          [ -z "$busy" ] && { echo "ports 80 and 443 are free"; exit 0; }
+          printf '%s\n' "$busy" | sed -E -f scripts/ci/redact.sed
+          unit=egress-outbound-proxy.service
+          others="$(printf '%s\n' "$busy" | grep -v '"outbound-proxy"' || true)"
+          rules="$( { sudo iptables-save 2>/dev/null; sudo nft list ruleset 2>/dev/null; } | grep -c '127\.0\.0\.2' || true)"
+          if [ -z "$others" ] && [ "$rules" = 0 ] && systemctl is-active --quiet "$unit"; then
+            echo "stopping $unit (runner egress listener, no firewall rule uses it)"
+            sudo systemctl stop "$unit"
+            busy="$(conflicts)"
+            if [ -z "$busy" ] && curl -fsS -o /dev/null --max-time 20 https://github.com; then
+              echo "ports 80 and 443 are free, network still reachable"
+              exit 0
+            fi
+            printf '%s\n' "$busy" | sed -E -f scripts/ci/redact.sed
+          fi
+          echo "::error::Port 80 or 443 is in use on this runner by something other than the known runner egress listener."
+          exit 1
+
+      - name: Upgrade test
+        shell: bash   # -eo pipefail: a failed test fails the step despite the tee
+        env:
+          PREFIX: ${{ matrix.legacy_env && 'PASTEGATE' || 'ANTIPASTAR' }}
+        run: |
+          mode=(--fresh)
+          [ "${{ matrix.mode }}" = fresh ] || mode=(--from "${{ matrix.from }}")
+          sudo "${PREFIX}_THROWAWAY_HOST=yes" "${PREFIX}_EXPECT_UV=${{ matrix.expect_uv || '' }}" \
+            bash scripts/ci/upgrade-test.sh ${{ matrix.runtime }} "$RUNNER_TEMP/antipastar-HEAD.zip" "${mode[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/test.log"
+          if [ "$PREFIX" = PASTEGATE ]; then
+            grep -q 'warning: PASTEGATE_THROWAWAY_HOST is deprecated' "$RUNNER_TEMP/test.log" \
+              || { echo "::error::no deprecation warning for the former variable names"; exit 1; }
+          fi
       - name: Service log
         if: failure()
         run: |
           # Job logs are public: values of secrets are masked, names stay
           redact="$GITHUB_WORKSPACE/scripts/ci/redact.sed"
-          sudo journalctl -u pastegate --no-pager -n 200 2>&1 | sed -E -f "$redact" || true
-          cd /opt/pastegate 2>/dev/null || exit 0
+          sudo journalctl -u antipastar -u pastegate --no-pager -n 200 2>&1 | sed -E -f "$redact" || true
+          sudo systemctl --no-pager status nginx 2>&1 | tail -n 20 | sed -E -f "$redact" || true
+          sudo journalctl -u nginx --no-pager -n 50 2>&1 | sed -E -f "$redact" || true
+          sudo ss -ltnp '( sport = :80 or sport = :443 )' 2>&1 | sed -E -f "$redact" || true
+          cd /opt/antipastar 2>/dev/null || cd /opt/pastegate 2>/dev/null || exit 0
+          project="$(sed -n 's/^# compose-project: *//p' compose.yml 2>/dev/null)"
+          project="${project:-$(basename "$PWD")}"
           case "${{ matrix.runtime }}" in
-            docker) sudo docker compose -f compose.yml logs --tail 200 2>&1 | sed -E -f "$redact" || true ;;
-            podman) sudo podman-compose -f compose.yml logs 2>&1 | sed -E -f "$redact" || true ;;
+            docker) sudo docker compose -p "$project" -f compose.yml logs --tail 200 2>&1 | sed -E -f "$redact" || true ;;
+            podman) sudo podman-compose -p "$project" -f compose.yml logs 2>&1 | sed -E -f "$redact" || true ;;
           esac
 
   extension:
     name: Extension (tests)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -247,6 +415,7 @@ jobs:
 
   extension-e2e:
     name: Extension (browser tests)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -266,6 +435,7 @@ jobs:
 
   audit:
     name: Dependency audit
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.repository == 'Bumihd/antipastar-ci'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

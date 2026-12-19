@@ -28,9 +28,9 @@ export default function MdmGuide() {
           <Rich text={d.step1.zipNote} />
         </p>
         <pre style={codeBlock}>{`// config.js (auto-generated)
-const PASTEGATE_CONFIG = {
+const ANTIPASTAR_CONFIG = {
   server_url: '${serverUrl}',
-  api_key:    'pg_...',
+  api_key:    'ap_...',
   lang:       '${sampleLang}',
 };`}</pre>
       </Section>
@@ -57,7 +57,7 @@ const PASTEGATE_CONFIG = {
         >{`$key = 'HKLM:\\SOFTWARE\\Policies\\Google\\Chrome\\3rdparty\\extensions\\EXTENSION_ID\\policy'
 New-Item -Path $key -Force | Out-Null
 Set-ItemProperty -Path $key -Name server_url -Value '${serverUrl}'
-Set-ItemProperty -Path $key -Name api_key    -Value 'pg_YOUR_API_KEY'
+Set-ItemProperty -Path $key -Name api_key    -Value 'ap_YOUR_API_KEY'
 Set-ItemProperty -Path $key -Name lang       -Value '${sampleLang}'`}</pre>
         <p style={note}>
           <Rich text={d.intune.precedenceNote} />
@@ -80,7 +80,7 @@ Set-ItemProperty -Path $key -Name lang       -Value '${sampleLang}'`}</pre>
         <pre style={codeBlock}>{`<key>server_url</key>
 <string>${serverUrl}</string>
 <key>api_key</key>
-<string>pg_YOUR_API_KEY</string>
+<string>ap_YOUR_API_KEY</string>
 <key>lang</key>
 <string>${sampleLang}</string>`}</pre>
         <p style={note}>{d.jamf.scope}</p>
@@ -94,7 +94,7 @@ Set-ItemProperty -Path $key -Name lang       -Value '${sampleLang}'`}</pre>
         </p>
         <pre style={codeBlock}>{`HKLM\\SOFTWARE\\Policies\\Google\\Chrome\\3rdparty\\extensions\\EXTENSION_ID\\policy
   server_url   REG_SZ   ${serverUrl}
-  api_key      REG_SZ   pg_YOUR_API_KEY
+  api_key      REG_SZ   ap_YOUR_API_KEY
   lang         REG_SZ   ${sampleLang}`}</pre>
       </Section>
 

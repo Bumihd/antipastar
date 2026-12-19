@@ -1,6 +1,195 @@
 # Changelog
 
+Antipastar was called Pastegate up to version 0.2.0-alpha.1. Entries of released
+versions keep the name they were published with.
+
 ## [Unreleased]
+
+## [0.3.0-alpha.1] - 2026-12-19
+
+### Highlights
+
+- **New name:** Pastegate is now called Antipastar. `install.sh --update` moves an
+  existing installation to the new paths and names; the former names keep working
+  until 0.4. Read [docs/upgrade-antipastar.md](docs/upgrade-antipastar.md) first.
+- **Groundwork for several organisations:** every installation now has an organisation
+  (the default organisation). Data of each organisation is separated in the database by
+  row-level security, and the app logs in with its own database role that cannot bypass
+  it. A single-organisation installation works as before and needs no new setting.
+- **Keys per organisation:** device hashes and stored identities use a data key of the
+  organisation, protected by the new `DATA_KEK`. Existing hashes and identities stay
+  valid.
+- **Roles with a scope:** a role applies to the whole organisation, a group or single
+  devices. Each organisation keeps at least one admin.
+- **Safer updates:** `install.sh --update` dumps the database before it changes anything
+  and prints the command to go back.
+
+### Upgrade notes (read first)
+
+1. Read [docs/upgrade-antipastar.md](docs/upgrade-antipastar.md) (rename, new paths,
+   rollback).
+2. In the folder of the new version: `sudo bash install.sh --update`. Before any change
+   it checks the free space and dumps the database to
+   `/var/backups/antipastar-update` (root only, the newest 3 dumps are kept). It then:
+   - creates the database role `pastegate_app` for the app and writes its login to
+     `DATABASE_URL` in `backend/.env`. The owner login moves to the root-only file
+     `/etc/antipastar/migration.env` and is used only for migrations;
+   - adds `DATA_KEK` (64 hex characters) to `backend/.env` if it is missing;
+   - runs the migrations `0013` to `0018` with `python -m app.cli migrate`, also on
+     native installations. Container installations run them in a separate step before
+     the app container starts; the app is down while the image is built.
+
+   At the end it prints where the dump is and how to restore it. To go back to 0.2,
+   follow these commands and the rollback section of `docs/upgrade-antipastar.md`.
+3. **Back up `backend/.env` again after the update** and keep it with the database
+   backups. Without `DATA_KEK` device hashes and stored identities cannot be used, and
+   the app does not start.
+4. **Everyone is signed out once.** Dashboard sessions are now bound to an
+   organisation, and older sessions are refused. API keys of extensions and personal
+   reporting tokens keep working; they belong to the default organisation.
+5. The update runs `REVOKE CONNECT ON DATABASE pastegate FROM PUBLIC`. Other database
+   roles that read this database (monitoring, BI) need
+   `GRANT CONNECT ON DATABASE pastegate TO <role>`.
+6. **Viewers without assigned devices** now see an empty state instead of statistics of
+   the whole installation. Give users who need these statistics the role `management`.
+7. **SIEM field names changed** to the new name (`antipastar.*`, `event.module`
+   `antipastar`, Sentinel table `AntipastarEvents_CL`, syslog APP-NAME `antipastar`,
+   details under Changed). Update Wazuh decoders and rules and the Sentinel table and
+   queries with the files in [docs/siem/](docs/siem/README.md), right before or after
+   the update.
+8. **Former names stop working in 0.4:** API keys starting with `pg_` and personal
+   tokens starting with `pgr_` are accepted until 0.4. Create new keys and tokens (they
+   start with `ap_` and `apr_`) and replace the old ones before you update to 0.4. The
+   same applies to the other former names listed under Changed.
+9. Installations made by hand (without `install.sh`), before starting 0.3:
+   - create a login role for the app (`LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
+     NOCREATEROLE`), set `DATABASE_URL` to it and `MIGRATION_DATABASE_URL` to the owner
+     of the tables. The owner must not be a superuser and must not have `BYPASSRLS`;
+   - on PostgreSQL 14 or older: `GRANT CREATE ON SCHEMA public TO <owner>` and
+     `REVOKE CREATE ON SCHEMA public FROM PUBLIC`;
+   - set `DATA_KEK` (`openssl rand -hex 32`);
+   - run `python -m app.cli migrate`, then `python -m app.cli check-db` (exit code 0
+     when the login, the schema and row-level security are right).
+
+### Added
+
+- Organisations. Every installation has the default organisation; existing data,
+  users and keys belong to it. With `MULTI_TENANT=true` an installation can hold more
+  than one organisation: users of several organisations choose one after the login and
+  can switch in the top bar. The setup wizard asks for the name of the organisation.
+- Row-level security on every table with organisation data. The app logs in as
+  `pastegate_app` (not the owner, no superuser, no `BYPASSRLS`) and refuses to start
+  with a login that owns tables or could bypass the separation (with `DEBUG=true` it
+  only warns). Without an organisation context a query returns nothing.
+- `python -m app.cli check-db`: shows the database login, the schema revision and the
+  state of row-level security; exit code 0 when everything is right.
+- Data key per organisation, wrapped with `DATA_KEK`. The default organisation keeps the
+  keys of 0.2, so device hashes and identities stay the same; new organisations get
+  random keys. `python -m app.cli rotate-org-key <organisation>` re-encrypts the stored
+  identities with a new key version and can be resumed. Retired key versions are deleted
+  `ORG_KEY_RETIRED_DAYS` days after the rotation (default 7, at least 1), never while an
+  identity still uses them; each deletion is in the audit log (`org_key_deleted`).
+- Role assignments with a scope: the whole organisation, a group or single devices,
+  optionally with an expiry date (API `/api/v1/admin/role-assignments`). Roles scoped to
+  a group cannot open the audit log, rules and SIEM integrations; these need a role for
+  the whole organisation. itsec and infosec scoped to a group see the usernames of all
+  viewers of the organisation (needed to assign devices), never their e-mail addresses.
+- Each organisation keeps at least one admin: the last admin cannot be removed,
+  demoted or deactivated. An admin who is the only one sees a notice in the dashboard.
+- SSO settings (LDAP, Azure AD) per organisation. The values in `.env` stay as fallback
+  for the default organisation. Signing in through the identity provider of one
+  organisation grants only roles in that organisation.
+- Database dump before every `install.sh --update` (see Upgrade notes).
+- The options page of the extension has an "About" section (version, licence, source
+  code, author). The dashboard footer shows version, licence and author.
+
+### Changed
+
+- **Renamed from Pastegate to Antipastar** (pronounced an-tee-PAS-tar), because
+  "PasteGate" is the name of another product in the same field. Repository:
+  https://github.com/Bumihd/antipastar. Read
+  [docs/upgrade-antipastar.md](docs/upgrade-antipastar.md) before updating.
+  - New paths: `/opt/antipastar`, `/etc/antipastar`, `/var/lib/antipastar`,
+    `/var/log/antipastar`, `/var/backups/antipastar` (nightly dumps
+    `antipastar_*.sql.gz`) and `/var/backups/antipastar-update`. Service
+    `antipastar.service`, service user and group `antipastar`, cron
+    `/etc/cron.d/antipastar-backup`, logrotate `/etc/logrotate.d/antipastar`.
+    New installations name the nginx files `antipastar`.
+  - `install.sh --update` on an installation of the old name moves it after the
+    database backup: every directory gets the new name and a symlink stays at the old
+    path. Natively it also renames the service user and group (same uid and gid) and
+    replaces the systemd unit, backup cron, backup script and logrotate file; the new
+    unit answers to `pastegate.service` as well, and copies of the old files are kept in
+    `/etc/antipastar/legacy`. nginx is not touched. Container installations keep the
+    compose project `pastegate` (containers and database volume). If the move fails, it
+    is undone automatically.
+  - Unchanged: the database name and roles (`pastegate`, `pastegate_app`,
+    `pastegate_owner`), the browser policy keys and the extension ID.
+  - SIEM: the field names follow the new name: `antipastar.*` instead of
+    `pastegate.*`, `event.module` `antipastar`, `event.dataset` `antipastar.paste`,
+    observer `Antipastar`, Sentinel stream `Custom-AntipastarEvents` and table
+    `AntipastarEvents_CL` (column `AntipastarVersion`), syslog APP-NAME `antipastar`.
+    Queued events and stored default values are renamed by the update. Update Wazuh
+    decoders and rules and the Sentinel table and queries with the files in
+    `docs/siem/`; [docs/siem/sentinel.md](docs/siem/sentinel.md) explains how to keep
+    the existing data collection rule.
+  - Extension settings and history move to the new storage keys by themselves; a
+    `config.js` built with the old name still works.
+  - New API keys start with `ap_`, new personal reporting tokens with `apr_`. Existing
+    `pg_` and `pgr_` keys keep working.
+  - SSO groups are named `antipastar-<role>`; `pastegate-<role>` still grants the role.
+  - The TOTP issuer is "Antipastar". Existing authenticator entries keep working, only
+    their label differs.
+  - The logger name in the JSON server log is `antipastar` (was `pastegate`). Adjust
+    log filters that match on it.
+  - The former names (symlinks at the old paths, `pastegate.service` alias, `pg_`/`pgr_`
+    tokens, `pastegate-<role>` groups, old extension storage keys and
+    `PASTEGATE_CONFIG`) are accepted until 0.4 and removed there. Update to 0.3 before 0.4.
+  - What to do: update monitoring and scripts to `antipastar.service` and the new
+    paths, and SIEM rules and queries to the new field names.
+- Permissions come from the role assignments in the current organisation. The single
+  role per user from 0.2 is converted once by the update; viewers keep exactly their
+  assigned devices.
+- Dashboard sessions and personal tokens belong to one organisation. Switching the
+  organisation ends the previous session.
+- The app no longer logs in to the database as the owner of the tables (see Upgrade
+  notes). The container image no longer migrates when it starts; `install.sh` runs the
+  migration as the owner before the app starts.
+
+### Security
+
+- **Failed logins showed whether a username exists.** For an unknown or inactive
+  account the server skipped the password check and answered faster. It now checks
+  against a dummy hash of the same cost.
+- Data of one organisation cannot be read or changed from another, enforced twice: in
+  the app and by row-level security in the database. Requests with the IDs of another
+  organisation get the same answer as for an unknown ID.
+- The database owner login is no longer in `backend/.env`, which the service user can
+  read. It is in `/etc/antipastar/migration.env` (root only, mode 600) and reaches the
+  migration on stdin, never through the environment. The password of the app role is
+  kept out of the PostgreSQL server log when `install.sh` sets it.
+- LDAP and Azure AD secrets from `.env` apply only to the server named in `.env`.
+  Changing the host, port, bind DN, tenant or client ID in the dashboard clears a
+  stored secret, so a changed endpoint never receives the old secret.
+- An SSO session cannot change the password or the second factor of the account.
+- The Azure client ID must be a GUID, and stored values are encoded in the Azure
+  sign-in URLs.
+- The check for private keys in SIEM certificate fields runs in linear time on large
+  input.
+
+### Known limitations
+
+- Further organisations (`MULTI_TENANT=true`) cannot be created or suspended with a
+  command yet; this comes in a later 0.3 release together with retention per
+  organisation.
+- The dashboard has no pages yet for organisation settings, groups and role
+  assignments with a scope; role assignments are only available through the API.
+- Groups and device enrollment tokens exist in the database only: devices cannot be
+  added to groups and cannot enroll with a token yet. Extensions use the API key as
+  before.
+- itsec and infosec can point SIEM integrations, and admins the LDAP and Azure AD
+  settings, at any host, including internal addresses. An allowlist of target hosts
+  is planned.
 
 ## [0.2.0-alpha.1] - 2026-12-13
 
@@ -427,7 +616,9 @@ First public release.
 - Dashboard in English, German, French and Spanish
 - Installer for all common Linux systems, and an uninstaller
 
-[0.1.1-alpha.1]: https://github.com/Bumihd/pastegate/releases/tag/v0.1.1-alpha.1
-[0.1.0-alpha.3]: https://github.com/Bumihd/pastegate/releases/tag/v0.1.0-alpha.3
-[0.1.0-alpha.2]: https://github.com/Bumihd/pastegate/releases/tag/v0.1.0-alpha.2
-[0.1.0-alpha.1]: https://github.com/Bumihd/pastegate/releases/tag/v0.1.0-alpha.1
+[0.3.0-alpha.1]: https://github.com/Bumihd/antipastar/releases/tag/v0.3.0-alpha.1
+[0.2.0-alpha.1]: https://github.com/Bumihd/antipastar/releases/tag/v0.2.0-alpha.1
+[0.1.1-alpha.1]: https://github.com/Bumihd/antipastar/releases/tag/v0.1.1-alpha.1
+[0.1.0-alpha.3]: https://github.com/Bumihd/antipastar/releases/tag/v0.1.0-alpha.3
+[0.1.0-alpha.2]: https://github.com/Bumihd/antipastar/releases/tag/v0.1.0-alpha.2
+[0.1.0-alpha.1]: https://github.com/Bumihd/antipastar/releases/tag/v0.1.0-alpha.1

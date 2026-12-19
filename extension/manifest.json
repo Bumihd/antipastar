@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Pastegate",
-  "version": "0.2.0",
-  "version_name": "0.2.0-alpha.1",
+  "name": "Antipastar",
+  "version": "0.3.0",
+  "version_name": "0.3.0-alpha.1",
   "description": "Warns before you paste passwords, API keys or personal data into a website. Runs locally, sends nothing by default.",
   "icons": {
     "16": "icons/icon16.png",

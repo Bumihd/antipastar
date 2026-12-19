@@ -4,6 +4,7 @@ import { FileText, Download, Clock } from 'lucide-react'
 import { audit } from '../../lib/api'
 import { Btn } from '../../components/ui/Card'
 import { fmtDateTime, fmtNumber } from '../../lib/format'
+import { PRODUCT_SLUG } from '../../lib/brand'
 
 export default function Privacy() {
   const { t, lang } = useLang()
@@ -72,7 +73,7 @@ export default function Privacy() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `pastegate-audit-${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `${PRODUCT_SLUG}-audit-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }

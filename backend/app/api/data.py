@@ -1,21 +1,23 @@
 # app/api/data.py
 # Reporting API for external systems (Grafana, Jira, BI …) + personal tokens.
 #
-# /api/v1/data/*   – read-only, via personal token (pgr_…) or dashboard JWT.
+# /api/v1/data/*   – read-only, via personal token (apr_…, older pgr_…) or dashboard JWT.
 #                    Returns aggregates and pseudonymous events (device hash), NEVER real names.
 # /api/v1/tokens   – manage your own tokens (dashboard login only, not via token).
 
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.core import scope
 from app.core.database import get_db
-from app.core.deps import get_current_user, get_data_user
+from app.core.deps import get_current_user, require
 from app.core.i18n import _
+from app.core.scope import Access
 from app.core.security import generate_access_token, hash_api_key
 from app.models.models import (
     AccessToken,
@@ -26,15 +28,14 @@ from app.models.models import (
     PasteEvent,
     Severity,
     User,
-    UserRole,
-    ViewerDeviceAssignment,
 )
 
 router = APIRouter(prefix='/api/v1', tags=['data'])
 
-# Raw events as in the dashboard: itsec/infosec/admin see all, viewers only assigned devices.
-# management/dataprivacy intentionally only get aggregates.
-ALL_EVENTS_ROLES = (UserRole.itsec, UserRole.infosec, UserRole.admin)
+# Raw events as in the dashboard (permission events.own): itsec/infosec/admin
+# see their scope, viewers the devices of their assignments; management and
+# dataprivacy intentionally only get aggregates. Aggregates (reports.read)
+# cover the caller's scope too: a viewer never gets organisation-wide numbers.
 MAX_TOKENS_PER_USER = 10
 
 
@@ -110,25 +111,22 @@ def revoke_token(token_id: uuid.UUID, db: Session = Depends(get_db), user: User 
 def data_stats(
     days: int = Query(30, ge=1, le=365),
     db: Session = Depends(get_db),
-    user: User = Depends(get_data_user),
+    access: Access = Depends(require('reports.read', data=True)),
 ):
-    """Aggregated organisation metrics – for every role, without personal data."""
+    """Aggregated metrics of the caller's scope – for every role, without personal data."""
+    s = access.scope('reports.read')
     now = datetime.now(UTC)
     since = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     in_window = PasteEvent.ts >= since
 
     by_action = dict(
-        db.execute(select(PasteEvent.action, func.count()).where(in_window).group_by(PasteEvent.action)).all()
+        db.execute(scope.events(s, PasteEvent.action, func.count()).where(in_window).group_by(PasteEvent.action)).all()
     )
     total = sum(by_action.values())
 
-    active_devices = db.scalar(select(func.count(func.distinct(PasteEvent.device_id))).where(in_window)) or 0
+    active_devices = db.scalar(scope.events(s, func.count(func.distinct(PasteEvent.device_id))).where(in_window)) or 0
 
-    finding_rows = (
-        select(EventFinding.rule_id, EventFinding.severity)
-        .join(PasteEvent, PasteEvent.id == EventFinding.event_id)
-        .where(in_window)
-    ).subquery()
+    finding_rows = scope.findings(s, EventFinding.rule_id, EventFinding.severity).where(in_window).subquery()
     top_rules = db.execute(
         select(finding_rows.c.rule_id, func.count().label('cnt'))
         .group_by(finding_rows.c.rule_id)
@@ -137,7 +135,7 @@ def data_stats(
     ).all()
     by_severity = db.execute(select(finding_rows.c.severity, func.count()).group_by(finding_rows.c.severity)).all()
     top_hosts = db.execute(
-        select(PasteEvent.host, func.count().label('cnt'))
+        scope.events(s, PasteEvent.host, func.count().label('cnt'))
         .where(in_window, PasteEvent.host.is_not(None))
         .group_by(PasteEvent.host)
         .order_by(func.count().desc(), PasteEvent.host)
@@ -148,7 +146,7 @@ def data_stats(
     day = cast(PasteEvent.ts, Date)
     trend_map: dict[str, dict[str, int]] = {}
     for d, action, cnt in db.execute(
-        select(day, PasteEvent.action, func.count()).where(in_window).group_by(day, PasteEvent.action)
+        scope.events(s, day, PasteEvent.action, func.count()).where(in_window).group_by(day, PasteEvent.action)
     ).all():
         trend_map.setdefault(str(d), {})[action.value] = cnt
     trend = []
@@ -180,19 +178,12 @@ def data_events(
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: User = Depends(get_data_user),
+    access: Access = Depends(require('events.own', data=True)),
 ):
     """Pseudonymous events (device hash instead of person) – same visibility as in the dashboard."""
+    s = access.scope('events.own')
     # ts is rounded to the minute: the id keeps pages stable for equal timestamps
-    q = select(PasteEvent).order_by(PasteEvent.ts.desc(), PasteEvent.id)
-    if user.role == UserRole.viewer:
-        q = q.where(
-            PasteEvent.device_id.in_(
-                select(ViewerDeviceAssignment.device_id).where(ViewerDeviceAssignment.user_id == user.id)
-            )
-        )
-    elif user.role not in ALL_EVENTS_ROLES:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_('data.events_forbidden'))
+    q = scope.events(s).order_by(PasteEvent.ts.desc(), PasteEvent.id)
 
     if since:
         q = q.where(PasteEvent.ts >= since)
@@ -201,11 +192,7 @@ def data_events(
     if action:
         q = q.where(PasteEvent.action == action)
     if severity:
-        q = q.where(
-            select(EventFinding.id)
-            .where(EventFinding.event_id == PasteEvent.id, EventFinding.severity == severity)
-            .exists()
-        )
+        q = q.where(scope.with_finding(severity))
 
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     items = db.scalars(q.limit(limit).offset(offset)).all()
@@ -214,9 +201,11 @@ def data_events(
     findings: dict = {}
     if items:
         hashes = dict(
-            db.execute(select(Device.id, Device.device_hash).where(Device.id.in_({ev.device_id for ev in items}))).all()
+            db.execute(
+                scope.devices(s, Device.id, Device.device_hash).where(Device.id.in_({ev.device_id for ev in items}))
+            ).all()
         )
-        for f in db.scalars(select(EventFinding).where(EventFinding.event_id.in_([ev.id for ev in items]))):
+        for f in scope.findings_of(db, s, [ev.id for ev in items]):
             findings.setdefault(f.event_id, []).append({'rule_id': f.rule_id, 'severity': f.severity.value})
 
     return {

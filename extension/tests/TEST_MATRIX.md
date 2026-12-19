@@ -1,4 +1,4 @@
-# Pastegate — Extension Test Matrix
+# Antipastar — Extension Test Matrix
 
 Audit of the paste bypass logic across all target types. Columns:
 

@@ -2,7 +2,7 @@
 # JSON Lines file for a local agent (e.g. Wazuh: localfile, log_format json).
 #
 # One event per line: the document as compact JSON, UTF-8, LF. The file lives
-# in SIEM_FILE_DIR (systemd LogsDirectory=pastegate → /var/log/pastegate,
+# in SIEM_FILE_DIR (systemd LogsDirectory=antipastar → /var/log/antipastar,
 # owned by the service user); only a plain file name is configurable, so no
 # path can leave that directory. New files are created 0640.
 #

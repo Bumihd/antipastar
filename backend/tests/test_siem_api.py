@@ -354,7 +354,7 @@ def test_url_hash_off_strips_it_from_queued_documents(client, itsec, api_key, db
     other = _create(client, itsec, _syslog(include_url_hash=True))
     assert _post_event(client, raw).status_code == 202
     sent = _rows(db, on['id'])[0]
-    assert sent.payload['pastegate']['url_hash'] == 'f' * 64
+    assert sent.payload['antipastar']['url_hash'] == 'f' * 64
     sent.status = 'delivered'
     db.commit()
     assert _post_event(client, raw).status_code == 202
@@ -365,11 +365,11 @@ def test_url_hash_off_strips_it_from_queued_documents(client, itsec, api_key, db
     assert r.status_code == 200 and r.json()['include_url_hash'] is False
 
     rows = {r.status: r.payload for r in _rows(db, on['id'])}
-    assert 'url_hash' not in rows['pending']['pastegate']
-    assert rows['pending']['pastegate']['device_hash']  # the rest of the document stays
+    assert 'url_hash' not in rows['pending']['antipastar']
+    assert rows['pending']['antipastar']['device_hash']  # the rest of the document stays
     assert to_sentinel(rows['pending'])['UrlHash'] is None
-    assert rows['delivered']['pastegate']['url_hash'] == 'f' * 64
-    assert {r.payload['pastegate']['url_hash'] for r in _rows(db, other['id'])} == {'f' * 64}
+    assert rows['delivered']['antipastar']['url_hash'] == 'f' * 64
+    assert {r.payload['antipastar']['url_hash'] for r in _rows(db, other['id'])} == {'f' * 64}
 
 
 def test_secret_keep_replace_clear(client, itsec, db):
@@ -550,10 +550,13 @@ def test_test_queues_one_marked_document_for_that_integration_only(client, itsec
     row = rows[0]
     assert row.id == out['outbox_id'] and str(row.event_id) == out['test_id'] and row.status == 'pending'
     doc = row.payload
-    assert doc['event']['dataset'] == 'pastegate.test' and doc['event']['kind'] == 'alert'
-    assert doc['event']['id'] == out['test_id'] and doc['pastegate']['test'] is True
-    assert doc['pastegate']['device_hash'] == 'pastegate-test' and doc['pastegate']['findings'] == []
-    assert 'url' not in doc and 'rule' not in doc and 'url_hash' not in doc['pastegate']
+    assert doc['event']['dataset'] == 'antipastar.test' and doc['event']['kind'] == 'alert'
+    assert doc['event']['id'] == out['test_id'] and doc['antipastar']['test'] is True
+    assert doc['antipastar']['device_hash'] == 'antipastar-test' and doc['antipastar']['findings'] == []
+    assert 'url' not in doc and 'rule' not in doc and 'url_hash' not in doc['antipastar']
+    assert doc['message'] == 'Antipastar test event (no real data)' and doc['tags'] == ['antipastar-test']
+    assert doc['event']['module'] == 'antipastar' and doc['observer']['product'] == 'Antipastar'
+    assert 'pastegate' not in json.dumps(doc).lower()
     assert _integ(db, a['id']).backoff_until is None  # tried at once
 
     log = db.scalar(select(AuditLog).where(AuditLog.action == 'siem_integration_tested'))
@@ -581,7 +584,7 @@ def test_test_document_is_delivered_by_the_worker(client, itsec, db, tmp_path, m
     finally:
         worker.close()
     line = json.loads((tmp_path / 'events.jsonl').read_text())
-    assert line['event']['id'] == test_id and line['event']['dataset'] == 'pastegate.test'
+    assert line['event']['id'] == test_id and line['event']['dataset'] == 'antipastar.test'
     assert _rows(db)[0].status == 'delivered'
 
 

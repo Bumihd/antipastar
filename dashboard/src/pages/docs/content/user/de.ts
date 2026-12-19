@@ -6,12 +6,12 @@ const de: UserDoc = {
       title: 'Erste Schritte',
       items: {
         what: {
-          heading: 'Was ist Pastegate?',
-          text: 'Pastegate ist eine Browser-Extension, die verhindert, dass sensible Daten (Passwörter, API-Keys, Kreditkartennummern, persönliche Dokumente) versehentlich in externe Websites eingefügt werden. Sie läuft im Hintergrund, prüft die Zwischenablage automatisch bei jedem Einfügen und warnt den User, bevor etwas eingefügt wird.',
+          heading: 'Was ist {product}?',
+          text: '{product} ist eine Browser-Extension, die verhindert, dass sensible Daten (Passwörter, API-Keys, Kreditkartennummern, persönliche Dokumente) versehentlich in externe Websites eingefügt werden. Sie läuft im Hintergrund, prüft die Zwischenablage automatisch bei jedem Einfügen und warnt den User, bevor etwas eingefügt wird.',
         },
         detection: {
           heading: 'Wie funktioniert die Erkennung?',
-          text: 'Pastegate verwendet 100 regelbasierte Muster (reguläre Ausdrücke), die lokal im Browser ausgeführt werden. Kein Klartext verlässt den Client. An den Server gehen nur anonymisierte Metadaten: Regel und Schweregrad, die ausgeführte Aktion, die Domain (z. B. claude.ai) und ein SHA-256-Hash der vollständigen URL.',
+          text: '{product} verwendet 100 regelbasierte Muster (reguläre Ausdrücke), die lokal im Browser ausgeführt werden. Kein Klartext verlässt den Client. An den Server gehen nur anonymisierte Metadaten: Regel und Schweregrad, die ausgeführte Aktion, die Domain (z. B. claude.ai) und ein SHA-256-Hash der vollständigen URL.',
         },
         severity: {
           heading: 'Schweregrade',
@@ -28,7 +28,7 @@ const de: UserDoc = {
       items: {
         install: {
           heading: 'Installation',
-          text: "Der Installer fragt nach Domain oder IP-Adresse und nach dem TLS-Modus: eigenes Zertifikat, Let's Encrypt, self-signed oder Betrieb hinter einem Reverse-Proxy bzw. Gateway (TLS endet dort, Pastegate selbst liefert nur HTTP aus). Sind Podman oder Docker vorhanden, laufen App und Datenbank als Container, sonst installiert er alles direkt auf dem System.\n\nAm Ende zeigt er eine **Setup-URL** und ein **Setup-Token**:\n1. `https://<Ihre-Domain>/setup` im Browser öffnen\n2. Setup-Token eingeben\n3. Im Setup-Wizard das Admin-Konto und den ersten API-Key anlegen\n\nAlle Optionen: `bash install.sh --help`",
+          text: "Der Installer fragt nach Domain oder IP-Adresse und nach dem TLS-Modus: eigenes Zertifikat, Let's Encrypt, self-signed oder Betrieb hinter einem Reverse-Proxy bzw. Gateway (TLS endet dort, {product} selbst liefert nur HTTP aus). Sind Podman oder Docker vorhanden, laufen App und Datenbank als Container, sonst installiert er alles direkt auf dem System.\n\nAm Ende zeigt er eine **Setup-URL** und ein **Setup-Token**:\n1. `https://<Ihre-Domain>/setup` im Browser öffnen\n2. Setup-Token eingeben\n3. Im Setup-Wizard das Admin-Konto und den ersten API-Key anlegen\n\nAlle Optionen: `bash install.sh --help`",
           code: 'sudo bash install.sh',
         },
         org_language: {
@@ -92,7 +92,7 @@ const de: UserDoc = {
       items: {
         gdpr: {
           heading: 'DSGVO-Konformität',
-          text: 'Pastegate speichert keine eingefügten Inhalte. Device-Hashes sind HMAC-SHA256-Werte mit serverseitigem Salt und ohne diesen nicht umkehrbar. Die Identität des Geräts (E-Mail) liegt nur AES-GCM-verschlüsselt in der Datenbank und ist ausschließlich für itsec/infosec lesbar. URLs werden als SHA-256-Hash gespeichert; nur die Domain bleibt für die Triage im Klartext. Keine Snippets.',
+          text: '{product} speichert keine eingefügten Inhalte. Device-Hashes sind HMAC-SHA256-Werte mit serverseitigem Salt und ohne diesen nicht umkehrbar. Die Identität des Geräts (E-Mail) liegt nur AES-GCM-verschlüsselt in der Datenbank und ist ausschließlich für itsec/infosec lesbar. URLs werden als SHA-256-Hash gespeichert; nur die Domain bleibt für die Triage im Klartext. Keine Snippets.',
         },
         audit: {
           heading: 'Audit-Log',
@@ -104,7 +104,7 @@ const de: UserDoc = {
         },
         erasure: {
           heading: 'Recht auf Löschung (Art. 17 DSGVO)',
-          text: 'Pastegate ist ein Sicherheits-Audit-System. Events werden nach der konfigurierten Aufbewahrungsfrist (Standard: 90 Tage) automatisch gelöscht. Geräte, deren Extension sich 30 Tage nicht gemeldet hat, werden samt aller Events und der verschlüsselten Identität vollständig entfernt (`DEVICE_RETENTION_DAYS`, 0 = aus). Die Prüfung läuft beim Start und alle 6 Stunden. Eine manuelle Sofortlöschung einzelner Events ist bewusst nicht vorgesehen, da sie die Integrität des Audit-Trails gefährden würde.',
+          text: '{product} ist ein Sicherheits-Audit-System. Events werden nach der konfigurierten Aufbewahrungsfrist (Standard: 90 Tage) automatisch gelöscht. Geräte, deren Extension sich 30 Tage nicht gemeldet hat, werden samt aller Events und der verschlüsselten Identität vollständig entfernt (`DEVICE_RETENTION_DAYS`, 0 = aus). Die Prüfung läuft beim Start und alle 6 Stunden. Eine manuelle Sofortlöschung einzelner Events ist bewusst nicht vorgesehen, da sie die Integrität des Audit-Trails gefährden würde.',
         },
       },
     },

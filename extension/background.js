@@ -1,6 +1,7 @@
-// Pastegate – background.js
+// Antipastar – background.js
 
-// Load config from config.js (only present if the extension was built by the dashboard)
+// Load config from config.js (only present if the extension was built by the dashboard).
+// It defines ANTIPASTAR_CONFIG, older builds PASTEGATE_CONFIG; read it with buildConfig() (prefs.js).
 try {
   importScripts('config.js');
 } catch {
@@ -26,9 +27,9 @@ const SERVER_CUSTOM_KEY = 'server_custom_rules';
 // Server URL of the last successful /config response. Absent: the server's rules
 // were never fetched (the cached lists above are then empty, not known to be empty).
 const SERVER_RULES_FROM_KEY = 'server_rules_from';
-const POLICY_KEY = 'pg_policy'; // effective mode/policy, read by content.js and popup
-const FLUSH_ALARM = 'pastegate_flush';
-const CONFIG_ALARM = 'pastegate_config';
+const POLICY_KEY = AP_POLICY_KEY; // effective mode/policy, read by content.js and popup
+const FLUSH_ALARM = 'antipastar_flush';
+const CONFIG_ALARM = 'antipastar_config';
 const CONFIG_INTERVAL_MINUTES = 5; // domain and detection rules, org language
 
 // Queue limit: 5,000 events ~ 2.5MB – several months of buffer for non-VPN users
@@ -43,11 +44,32 @@ const FLUSH_INTERVAL_MINUTES = 0.5;
 const BACKOFF_STEPS = [30, 60, 300, 900, 1800]; // 30s, 1min, 5min, 15min, 30min
 const BACKOFF_MAX = 1800; // max. 30 minutes between attempts
 
+// ── Update from 0.2 and older (product name Pastegate) ────────────
+// Moves the old storage keys (prefs.js, migrateLegacyStorage) and clears the old
+// alarms. Runs once per service worker start; everything that reads or writes
+// the moved keys here waits for it. After a failure the next call tries again.
+const LEGACY_ALARMS = ['pastegate_flush', 'pastegate_config'];
+let _legacyMigration = null;
+
+function migrateLegacy() {
+  if (!_legacyMigration) {
+    _legacyMigration = (async () => {
+      await migrateLegacyStorage({ sync: chrome.storage.sync, local: chrome.storage.local });
+      await Promise.all(LEGACY_ALARMS.map(name => chrome.alarms.clear(name)));
+    })().catch(() => {
+      _legacyMigration = null;
+    });
+  }
+  return _legacyMigration;
+}
+migrateLegacy();
+
 // ── Installation / Startup ────────────────────────────────────────
 
 chrome.runtime.onInstalled.addListener(details => handleInstalled(details));
 
 async function handleInstalled(details) {
+  await migrateLegacy();
   if (details.reason === 'install') {
     await chrome.storage.sync.set({
       enabled: true,
@@ -105,6 +127,7 @@ async function openOnboarding() {
 }
 
 chrome.runtime.onStartup.addListener(async () => {
+  await migrateLegacy();
   await ensureDeviceId();
   // Re-apply config after a browser restart — important if config.js was only
   // deployed after the last browser start
@@ -147,9 +170,7 @@ async function getIdentitySetting() {
   const fixed = String(managed.user_identity || '').trim();
   if (fixed) return { mode: 'fixed', value: fixed.slice(0, 254) };
   const report =
-    typeof managed.report_identity === 'boolean'
-      ? managed.report_identity
-      : typeof PASTEGATE_CONFIG !== 'undefined' && PASTEGATE_CONFIG.report_identity === true;
+    typeof managed.report_identity === 'boolean' ? managed.report_identity : buildConfig()?.report_identity === true;
   return { mode: report ? 'profile' : 'off' };
 }
 
@@ -262,7 +283,7 @@ function handleMessage(msg, sender, sendResponse) {
 chrome.runtime.onMessage.addListener(handleMessage);
 
 // ── Local history ─────────────────────────────────────────────────
-// Last PG_HISTORY_MAX hits for the options page and the popup, stored in
+// Last AP_HISTORY_MAX hits for the options page and the popup, stored in
 // storage.local only. All writes (add and clear) are chained: tabs may report
 // at the same time, and a clear must not be undone by an add in flight.
 // The popup counters (today/total) count the same decisions: each stored entry
@@ -274,8 +295,12 @@ function addHistory(entry) {
     .then(async () => {
       const clean = sanitizeHistoryEntry(entry);
       if (!clean) return;
-      const local = await chrome.storage.local.get(PG_HISTORY_KEY);
-      await chrome.storage.local.set({ [PG_HISTORY_KEY]: addToHistory(local[PG_HISTORY_KEY], clean) });
+      await migrateLegacy();
+      // Old key as fallback: the migration may have failed and is retried later
+      const local = await chrome.storage.local.get(withLegacyKeys([AP_HISTORY_KEY]));
+      await chrome.storage.local.set({
+        [AP_HISTORY_KEY]: addToHistory(storedValue(local, AP_HISTORY_KEY), clean),
+      });
       await countDecision();
     })
     .catch(() => {});
@@ -295,7 +320,8 @@ async function countDecision() {
 // Resolves to false when storage refuses the write; the chain goes on either way.
 function clearHistory() {
   const done = _historyWrite
-    .then(() => chrome.storage.local.set({ [PG_HISTORY_KEY]: [] }))
+    .then(migrateLegacy)
+    .then(() => chrome.storage.local.set({ [AP_HISTORY_KEY]: [] }))
     .then(
       () => true,
       () => false,
@@ -563,10 +589,11 @@ async function applyMdmConfig() {
     const updates_local = {};
 
     // Priority 1: embedded config.js (dashboard build / MDM package)
-    if (typeof PASTEGATE_CONFIG !== 'undefined') {
+    const build = buildConfig();
+    if (build) {
       // config.js always takes priority – overwrites storage
-      if (PASTEGATE_CONFIG.server_url) updates_local.server_url = upgradeHttpToHttps(PASTEGATE_CONFIG.server_url);
-      if (PASTEGATE_CONFIG.api_key) updates_local.api_key = PASTEGATE_CONFIG.api_key;
+      if (build.server_url) updates_local.server_url = upgradeHttpToHttps(build.server_url);
+      if (build.api_key) updates_local.api_key = build.api_key;
     }
 
     // Also upgrade an existing server_url in storage if http:// and not localhost
@@ -613,6 +640,8 @@ function asArray(v) {
 
 async function applyPolicy() {
   try {
+    // The policy is written below: the old key must be moved first, not after
+    await migrateLegacy();
     const managed = await getManaged([
       'server_url',
       'api_key',
@@ -631,7 +660,7 @@ async function applyPolicy() {
       CUSTOM_RULES_KEY,
     ]);
     const connected = !!((local.server_url || '').trim() && (local.api_key || '').trim());
-    const hasBuild = typeof PASTEGATE_CONFIG !== 'undefined' && !!PASTEGATE_CONFIG.server_url;
+    const hasBuild = !!buildConfig()?.server_url;
     const hasManaged = Object.values(managed).some(v => v !== undefined && v !== '');
 
     const policy = {
@@ -695,14 +724,14 @@ async function getManagedLang() {
 }
 
 function getConfigLang() {
-  return typeof PASTEGATE_CONFIG !== 'undefined' ? PASTEGATE_CONFIG.lang : undefined;
+  return buildConfig()?.lang;
 }
 
 async function applyLang() {
   try {
     const [local, sync, managedLang] = await Promise.all([
-      chrome.storage.local.get([SERVER_LANG_KEY, PG_ORG_LANG_KEY, PG_LANG_KEY, PG_ORG_MANAGED_KEY]),
-      chrome.storage.sync.get([PG_OVERRIDE_KEY]),
+      chrome.storage.local.get([SERVER_LANG_KEY, AP_ORG_LANG_KEY, AP_LANG_KEY, AP_ORG_MANAGED_KEY]),
+      chrome.storage.sync.get([AP_OVERRIDE_KEY]),
       getManagedLang(),
     ]);
     const { org, effective, managed } = resolveLang({
@@ -710,13 +739,13 @@ async function applyLang() {
       managedLang,
       configLang: getConfigLang(),
       uiLang: chrome.i18n && chrome.i18n.getUILanguage ? chrome.i18n.getUILanguage() : undefined,
-      override: sync[PG_OVERRIDE_KEY],
+      override: sync[AP_OVERRIDE_KEY],
     });
-    if (local[PG_ORG_LANG_KEY] !== org || local[PG_LANG_KEY] !== effective || local[PG_ORG_MANAGED_KEY] !== managed) {
+    if (local[AP_ORG_LANG_KEY] !== org || local[AP_LANG_KEY] !== effective || local[AP_ORG_MANAGED_KEY] !== managed) {
       await chrome.storage.local.set({
-        [PG_ORG_LANG_KEY]: org,
-        [PG_LANG_KEY]: effective,
-        [PG_ORG_MANAGED_KEY]: managed,
+        [AP_ORG_LANG_KEY]: org,
+        [AP_LANG_KEY]: effective,
+        [AP_ORG_MANAGED_KEY]: managed,
       });
     }
   } catch {
@@ -729,12 +758,12 @@ async function applyLang() {
 // was definitely a user choice and is migrated as the override.
 async function migrateLegacyLang() {
   try {
-    const sync = await chrome.storage.sync.get(['lang', PG_OVERRIDE_KEY]);
+    const sync = await chrome.storage.sync.get(['lang', AP_OVERRIDE_KEY]);
     if (sync.lang === undefined) return;
     const managedLang = await getManagedLang();
     const orgHint = normLang(managedLang) || normLang(getConfigLang());
-    if (sync.lang === 'en' && orgHint !== 'en' && !sync[PG_OVERRIDE_KEY]) {
-      await chrome.storage.sync.set({ [PG_OVERRIDE_KEY]: 'en' });
+    if (sync.lang === 'en' && orgHint !== 'en' && !sync[AP_OVERRIDE_KEY]) {
+      await chrome.storage.sync.set({ [AP_OVERRIDE_KEY]: 'en' });
     }
     await chrome.storage.sync.remove('lang');
   } catch {
@@ -743,7 +772,7 @@ async function migrateLegacyLang() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if ((area === 'sync' && changes[PG_OVERRIDE_KEY]) || (area === 'managed' && changes.lang)) {
+  if ((area === 'sync' && changes[AP_OVERRIDE_KEY]) || (area === 'managed' && changes.lang)) {
     applyLang();
   }
 });
@@ -751,11 +780,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // ────────────────────────────────────────────────────────────────────
 // Diagnostic helper for the DevTools console
 // Call from the service worker DevTools:
-//   await pgDiagnose()
+//   await apDiagnose()
 // Returns a summarized status report.
 // ────────────────────────────────────────────────────────────────────
 
-self.pgDiagnose = async function () {
+self.apDiagnose = async function () {
   const local = await chrome.storage.local.get([
     'server_url',
     'api_key',
@@ -765,8 +794,8 @@ self.pgDiagnose = async function () {
     'domain_rules',
     CUSTOM_RULES_KEY,
   ]);
-  const sync = await chrome.storage.sync.get(['enabled', PG_OVERRIDE_KEY]);
-  const lang = await chrome.storage.local.get([SERVER_LANG_KEY, PG_ORG_LANG_KEY, PG_LANG_KEY]);
+  const sync = await chrome.storage.sync.get(['enabled', AP_OVERRIDE_KEY]);
+  const lang = await chrome.storage.local.get([SERVER_LANG_KEY, AP_ORG_LANG_KEY, AP_LANG_KEY]);
 
   const result = {
     config: {
@@ -775,10 +804,10 @@ self.pgDiagnose = async function () {
       api_key_set: !!local.api_key,
       api_key_prefix: local.api_key ? local.api_key.slice(0, 6) + '...' : null,
       device_id: local.device_id || '(MISSING!)',
-      lang: lang[PG_LANG_KEY] || '(not resolved)',
-      org_lang: lang[PG_ORG_LANG_KEY] || null,
+      lang: lang[AP_LANG_KEY] || '(not resolved)',
+      org_lang: lang[AP_ORG_LANG_KEY] || null,
       org_lang_server: lang[SERVER_LANG_KEY] || null,
-      lang_override: sync[PG_OVERRIDE_KEY] || null,
+      lang_override: sync[AP_OVERRIDE_KEY] || null,
       config_lang: getConfigLang() || null,
       enabled: sync.enabled !== false,
     },
@@ -820,7 +849,7 @@ self.pgDiagnose = async function () {
     result.connection = { ok: false, error: 'config missing' };
   }
 
-  console.log('═══ Pastegate Diagnostics ═══');
+  console.log(`═══ ${PRODUCT_NAME} Diagnostics ═══`);
   console.log(JSON.stringify(result, null, 2));
   return result;
 };

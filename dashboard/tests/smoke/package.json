@@ -1,5 +1,5 @@
 {
-  "name": "pastegate-dashboard-smoke",
+  "name": "antipastar-dashboard-smoke",
   "private": true,
   "type": "module",
   "scripts": {

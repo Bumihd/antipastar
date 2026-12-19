@@ -109,7 +109,7 @@ def test_token_and_ingestion_call(azure):
 
     (call,) = azure.ingest_calls
     assert call['url'] == (
-        f'{ENDPOINT}/dataCollectionRules/{DCR}/streams/Custom-PastegateEvents?api-version=2023-01-01'
+        f'{ENDPOINT}/dataCollectionRules/{DCR}/streams/Custom-AntipastarEvents?api-version=2023-01-01'
     )
     assert call['headers']['authorization'] == 'Bearer tok1'
     assert call['headers']['content-encoding'] == 'gzip'
@@ -252,7 +252,7 @@ def test_partial_delivery_reports_the_accepted_calls(azure, small_calls):
 
 def test_oversized_document_is_refused_alone(azure, small_calls):
     big = _doc(1)
-    big['pastegate']['findings'] = [{'rule_id': f'custom_{n:056x}', 'severity': 'high'} for n in range(60)]
+    big['antipastar']['findings'] = [{'rule_id': f'custom_{n:056x}', 'severity': 'high'} for n in range(60)]
     rejected = _transport(azure).send([_doc(0), big, _doc(2)])
     assert list(rejected) == [1] and 'larger than 2500 bytes' in rejected[1]
     sent = [r['EventId'] for c in azure.ingest_calls for r in c['body']]
@@ -308,7 +308,7 @@ def test_registered_with_the_worker():
 
 # ── Bicep template matches the projection ─────────────────────────
 
-BICEP = os.path.join(os.path.dirname(__file__), '..', '..', 'docs', 'siem', 'sentinel', 'pastegate-sentinel.bicep')
+BICEP = os.path.join(os.path.dirname(__file__), '..', '..', 'docs', 'siem', 'sentinel', 'antipastar-sentinel.bicep')
 KQL_TYPES = {str: 'string', int: 'int'}
 
 
@@ -336,8 +336,9 @@ def test_bicep_columns_match_to_sentinel():
     for name, value in row.items():
         if name not in ('TimeGenerated', 'ReceivedAt', 'Findings'):
             assert columns[name] == KQL_TYPES[type(value)], name
-    assert "var streamName = 'Custom-PastegateEvents'" in text
-    assert st.SentinelConfig.model_fields['stream_name'].default == 'Custom-PastegateEvents'
+    assert "var streamName = 'Custom-AntipastarEvents'" in text
+    assert "var tableName = 'AntipastarEvents_CL'" in text
+    assert st.SentinelConfig.model_fields['stream_name'].default == 'Custom-AntipastarEvents'
 
 
 def test_no_call_after_the_deadline(azure, monkeypatch):

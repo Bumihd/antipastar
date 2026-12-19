@@ -1,11 +1,11 @@
 // ═══════════════════════════════════════════════════════
-// Pastegate by Bumihd — content.js (combined)
+// Antipastar — content.js (combined)
 // detector.js + content script in a single file
 // Compatible with Chrome and Edge (MV3)
 // ═══════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════════════════════
-// Pastegate by Bumihd — detector.js
+// Antipastar — detector.js
 // 100 detection rules + organisation rules, runs entirely locally
 // ═══════════════════════════════════════════════════════
 
@@ -1094,7 +1094,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   // ── State ──────────────────────────────────────────────────────
   // enabled:     user toggle (storage.sync); off pauses only the built-in rules
-  // policy:      effective policy computed by background.js (storage.local pg_policy)
+  // policy:      effective policy computed by background.js (storage.local ap_policy)
   //              { mode: 'standalone'|'paired'|'managed', enforce, allow_bypass, org_rules_known }
   // domainRules: [{ pattern, mode }] from policy and/or server
   // prefs:       the user's own settings (prefs.js, storage.sync)
@@ -1106,7 +1106,7 @@ if (typeof module !== 'undefined' && module.exports) {
   // storage.sync (prefs) and storage.local (policy, domain rules) load in separate
   // callbacks. Until the organisation's values are known, local settings must not
   // apply: a local exception could otherwise beat a domain rule not yet loaded.
-  // They are known once background.js has written pg_policy (it writes the domain
+  // They are known once background.js has written ap_policy (it writes the domain
   // and custom rules in the same call) and, connected to a server, has fetched the
   // server's rules at least once (org_rules_known). Right after install that can
   // happen after this page has loaded: then storage.onChanged brings them.
@@ -1120,26 +1120,28 @@ if (typeof module !== 'undefined' && module.exports) {
 
   initI18n();
 
-  ext.storage.sync.get({ enabled: true, [PG_PREFS_KEY]: null }, d => {
+  // Keys from before the rename count until background.js has moved them (prefs.js)
+  ext.storage.sync.get(['enabled', ...withLegacyKeys([AP_PREFS_KEY])], d => {
     enabled = d.enabled !== false;
-    prefs = normalizePrefs(d[PG_PREFS_KEY]);
+    prefs = normalizePrefs(storedValue(d, AP_PREFS_KEY));
   });
-  ext.storage.local.get(['domain_rules', 'custom_rules', 'pg_policy'], d => {
+  ext.storage.local.get(['domain_rules', 'custom_rules', ...withLegacyKeys([AP_POLICY_KEY])], d => {
     if (Array.isArray(d.domain_rules)) domainRules = d.domain_rules;
     setCustomRules(d.custom_rules);
-    if (d.pg_policy && typeof d.pg_policy === 'object') {
-      policy = { ...POLICY_DEFAULT, ...d.pg_policy };
+    const stored = storedValue(d, AP_POLICY_KEY);
+    if (stored && typeof stored === 'object') {
+      policy = { ...POLICY_DEFAULT, ...stored };
       orgLoaded = true;
     }
   });
   ext.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync' && changes.enabled) enabled = changes.enabled.newValue !== false;
-    if (area === 'sync' && changes[PG_PREFS_KEY]) prefs = normalizePrefs(changes[PG_PREFS_KEY].newValue);
+    if (area === 'sync' && changes[AP_PREFS_KEY]) prefs = normalizePrefs(changes[AP_PREFS_KEY].newValue);
     if (area !== 'local') return;
     if (changes.domain_rules)
       domainRules = Array.isArray(changes.domain_rules.newValue) ? changes.domain_rules.newValue : [];
     if (changes.custom_rules) setCustomRules(changes.custom_rules.newValue);
-    const newPolicy = changes.pg_policy && changes.pg_policy.newValue;
+    const newPolicy = changes[AP_POLICY_KEY] && changes[AP_POLICY_KEY].newValue;
     if (newPolicy && typeof newPolicy === 'object') {
       policy = { ...POLICY_DEFAULT, ...newPolicy };
       orgLoaded = true;
@@ -1387,7 +1389,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const severity = findings[0].severity;
     const action = hard ? 'blocked_hard' : 'blocked';
 
-    const host = document.createElement('pastegate-overlay');
+    const host = document.createElement('antipastar-overlay');
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = OVERLAY_CSS;
@@ -1408,7 +1410,7 @@ if (typeof module !== 'undefined' && module.exports) {
       <rect x="9" y="3.3" width="6" height="3.4" rx="1.1" fill="#e6edf3"/>
       <rect x="3" y="11" width="18" height="3.6" rx="1.8" fill="#22c55e"/></svg>`;
     const headText = el('div');
-    const title = el('div', 'title', 'Pastegate');
+    const title = el('div', 'title', PRODUCT_NAME);
     title.id = 'pg-title';
     const sub = el('div', 'sub', `${t('warn_subtitle')} —`);
     const subSev = el('span', 'sub-sev');
@@ -1661,7 +1663,7 @@ if (typeof module !== 'undefined' && module.exports) {
   // Small notification in a closed shadow root
   function showToast(message, color, ms) {
     try {
-      const host = document.createElement('pastegate-toast');
+      const host = document.createElement('antipastar-toast');
       const root = host.attachShadow({ mode: 'closed' });
       const box = el('div');
       box.setAttribute('role', 'status');
@@ -1669,7 +1671,7 @@ if (typeof module !== 'undefined' && module.exports) {
         border:1px solid ${color}66;border-radius:8px;padding:14px 18px;
         font:13px/1.4 system-ui,-apple-system,sans-serif;z-index:2147483647;
         box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:340px;`;
-      box.append(el('div', null, 'Pastegate'), el('div', null, message));
+      box.append(el('div', null, PRODUCT_NAME), el('div', null, message));
       box.firstChild.style.cssText = 'font-weight:600;margin-bottom:4px;';
       box.lastChild.style.cssText = 'color:#cbd5e1;font-size:12px;';
       root.appendChild(box);

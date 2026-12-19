@@ -45,7 +45,7 @@ def test_new_device_limit_returns_429_without_creating_the_device(client, api_ke
     assert r.status_code == 429
     assert r.headers['Retry-After'] == '2700'  # seconds until the hour ends
     assert _devices(db) == small_limit
-    assert db.scalar(select(Device).where(Device.device_hash == hash_device_id('dev-new'))) is None
+    assert db.scalar(select(Device).where(Device.device_hash == hash_device_id(db, 'dev-new'))) is None
     assert db.scalar(select(func.count()).select_from(PasteEvent)) == small_limit
 
 
@@ -98,7 +98,7 @@ def test_limit_audited_once_per_key(client, api_key, db, small_limit):
     fields = ' '.join(str(getattr(entry, c.name)) for c in AuditLog.__table__.columns)
     for i in range(4):
         assert f'flood-{i}' not in fields
-        assert hash_device_id(f'flood-{i}') not in fields
+        assert hash_device_id(db, f'flood-{i}') not in fields
 
 
 def test_limit_is_per_key(client, api_key, db, small_limit):

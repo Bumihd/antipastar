@@ -5,14 +5,15 @@ import pyotp
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api import setup as setup_api
-from app.core.database import engine
 from app.core.security import hash_api_key
 from app.main import RATE_LIMIT_MAX
 from app.models.models import ApiKey, SetupState, User, UserRole
+from tests.dbschema import owner_engine as engine
 
 TOKEN = 'setup-token-' + 'c' * 40
 ADMIN = {'username': 'root-admin', 'email': 'admin@example.com', 'password': 'a-very-long-password'}
@@ -28,7 +29,7 @@ def token_file():
 
 def test_no_token_file_means_no_setup(client):
     r = client.get('/api/v1/setup/status')
-    assert r.json() == {'needs_setup': False, 'has_admin': False}
+    assert r.json() == {'needs_setup': False, 'has_admin': False, 'org_name': None}
     assert client.post('/api/v1/setup/verify-token', json={'token': TOKEN}).status_code == 403
 
 
@@ -52,7 +53,7 @@ def test_full_wizard(client, token_file, db):
     assert stored.key_hash == hash_api_key(raw) and raw not in stored.key_hash
 
     assert client.post('/api/v1/setup/complete', json={'token': TOKEN}).json()['ok'] is True
-    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True}
+    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True, 'org_name': None}
     # Setup is locked
     assert client.post('/api/v1/setup/create-admin', json={'token': TOKEN, **ADMIN}).status_code == 403
 
@@ -105,10 +106,10 @@ def test_all_endpoints_locked_even_if_token_file_survives(client, token_file, db
     for path, extra in POST_CALLS:
         r = client.post(f'/api/v1/setup/{path}', json={'token': TOKEN, **extra})
         assert r.status_code == 403, (path, r.status_code)
-    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True}
+    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True, 'org_name': None}
     # Nothing changed: no API key created, still exactly one admin
     assert db.query(ApiKey).count() == 0
-    assert db.query(User).filter(User.role == UserRole.admin).count() == 1
+    assert db.query(User).count() == 1
 
 
 def test_legacy_install_without_state_row_is_locked(client, token_file, make_user, db):
@@ -133,7 +134,7 @@ def test_lock_holds_without_setup_state_table(client, token_file, make_user, wit
     for path, extra in POST_CALLS:
         r = client.post(f'/api/v1/setup/{path}', json={'token': TOKEN, **extra})
         assert r.status_code == 403, (path, r.status_code)
-    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True}
+    assert client.get('/api/v1/setup/status').json() == {'needs_setup': False, 'has_admin': True, 'org_name': None}
 
 
 def test_fresh_install_without_setup_state_table_stays_token_gated(client, token_file, without_setup_state_table):
@@ -212,6 +213,9 @@ def _run_migration_0010():
 
 def test_migration_marks_existing_install_completed(make_user, db):
     make_user(UserRole.admin)
+    # 0010 reads users.role, the source of roles before 0017_auth
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET role = 'admin'"))
     _run_migration_0010()
     state = db.get(SetupState, 1)
     assert state.completed is True and state.completed_at is not None
@@ -261,7 +265,7 @@ def test_setup_cannot_replace_active_2fa(client, token_file, db):
     assert client.post('/api/v1/setup/init-totp', json={'token': TOKEN}).status_code == 409
     r = client.post('/api/v1/setup/confirm-totp', json={'token': TOKEN, 'totp_code': pyotp.TOTP(secret).now()})
     assert r.status_code == 409
-    admin = db.query(User).filter(User.role == UserRole.admin).one()
+    admin = db.query(User).filter(User.username == ADMIN['username']).one()
     assert admin.totp_enabled is True and admin.totp_secret == secret
 
 

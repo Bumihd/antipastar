@@ -17,7 +17,7 @@ def _build(client, headers, key_id, **extra):
     assert r.status_code == 200, r.text
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         config = zf.read('extension/config.js').decode()
-    return re.search(r'"(pg_[0-9a-f]{64})"', config).group(1)
+    return re.search(r'"(ap_[0-9a-f]{64})"', config).group(1)
 
 
 def test_build_embeds_working_deploy_key(client, make_user, login):
@@ -108,6 +108,7 @@ def test_build_without_identity_keeps_permission_optional(client, make_user, log
         config = zf.read('extension/config.js').decode()
         manifest = json.loads(zf.read('extension/manifest.json'))
     assert 'report_identity: false' in config
+    assert config.startswith('// Antipastar') and 'const ANTIPASTAR_CONFIG = {' in config
     assert 'identity' not in manifest['permissions']
     assert {'identity', 'identity.email'} <= set(manifest['optional_permissions'])
 

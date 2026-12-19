@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pastegate — editor test harness</title>
+<title>Antipastar — editor test harness</title>
 <style>
   :root { --bg:#0b0f14; --surface:#12181f; --border:#232b35; --text:#e6edf3; --muted:#8b97a6; --ok:#22c55e; --bad:#f0563f; }
   * { box-sizing: border-box; }
@@ -27,7 +27,7 @@
 </style>
 </head>
 <body>
-  <h1>Pastegate — editor test harness</h1>
+  <h1>Antipastar — editor test harness</h1>
   <div class="note">
     <p><strong style="color:var(--text)">Purpose:</strong> Repeatable testing of the paste bypass logic across all supported editor types.</p>
     <p><strong style="color:var(--text)">Detection:</strong> The table below is checked automatically on load (<code>editor-detect.js</code> against the real DOM nodes on this page). Every row must show <span class="pill ok">detected</span>.</p>
@@ -95,7 +95,7 @@
         + `<td><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? 'detected' : 'FAILED'}</span></td>`;
       tbody.appendChild(tr);
     }
-    document.title = (allOk ? '✓ ' : '✗ ') + 'Pastegate editor test harness';
+    document.title = (allOk ? '✓ ' : '✗ ') + 'Antipastar editor test harness';
   </script>
 </body>
 </html>

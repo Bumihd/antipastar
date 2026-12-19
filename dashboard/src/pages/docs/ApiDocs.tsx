@@ -41,7 +41,7 @@ export default function ApiDocs() {
         <h1 style={{ fontSize: 16, fontWeight: 500 }}>{t('apidoc_title')}</h1>
       </div>
       <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.6 }}>
-        {doc.ui.baseUrl}: <code style={{ color: 'var(--text)', fontFamily: mono }}>https://pastegate.example.com</code>
+        {doc.ui.baseUrl}: <code style={{ color: 'var(--text)', fontFamily: mono }}>https://antipastar.example.com</code>
       </p>
       <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 16, lineHeight: 1.6 }}>
         <Rich text={doc.ui.languageNote} />
@@ -50,9 +50,9 @@ export default function ApiDocs() {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         {[
           { icon: Globe, label: doc.ui.authPublic, desc: doc.ui.authPublicDesc },
-          { icon: KeyRound, label: doc.ui.authApiKey, desc: 'X-API-Key: pg_...' },
+          { icon: KeyRound, label: doc.ui.authApiKey, desc: 'X-API-Key: ap_...' },
           { icon: Lock, label: doc.ui.authJwt, desc: 'Authorization: Bearer eyJ...' },
-          { icon: KeyRound, label: doc.ui.authToken, desc: 'Authorization: Bearer pgr_...' },
+          { icon: KeyRound, label: doc.ui.authToken, desc: 'Authorization: Bearer apr_...' },
         ].map(a => (
           <div
             key={a.label}

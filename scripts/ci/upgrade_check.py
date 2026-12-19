@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Upgrade test for an installed Pastegate server: seed test data, then verify it.
+"""Upgrade test for an installed Antipastar server: seed test data, then verify it.
 
     upgrade_check.py seed   --base https://localhost --state state.json [--token-file F]
     upgrade_check.py verify --base https://localhost --state state.json --expect-version V
+    upgrade_check.py env    --runtime native --after .env [--before env.before]
+                            [--migration-env /etc/antipastar/migration.env]
 
 `seed` runs the setup wizard with the setup token (admin with TOTP, first API key),
 adds an itsec user, a custom rule, a domain rule and a personal token, ingests events
 in the old format (no event_id) for two devices with an identity, and stores what it
 sees in the state file. `verify` runs after `install.sh --update` and checks that the
 data, the logins, TOTP, the tokens and the old API key still work, that the new
-duplicate protection works and that the setup stays locked.
+duplicate protection works and that the setup stays locked. `env` checks the
+database logins in .env and in the root-only migration.env (owner login, file
+owner and mode) and, with --before, that an update changed .env only in the
+allowed ways; it never prints a value from the files.
 
 Standard library only: it runs on a fresh host. Throwaway test servers only – it
 creates users and keys. For a self-signed test certificate pass it with --cafile
-(install.sh writes it to /etc/pastegate/tls/fullchain.pem); TLS is always verified.
+(install.sh writes it to /etc/antipastar/tls/fullchain.pem); TLS is always verified.
 """
 
 import argparse
@@ -21,11 +26,14 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import ssl
+import stat
 import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -49,7 +57,7 @@ def redact(value):
         return {k: '***' if k in SECRET_KEYS else redact(v) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v) for v in value]
-    if isinstance(value, str) and value.startswith(('pg_', 'pgr_', 'eyJ')):
+    if isinstance(value, str) and value.startswith(('ap_', 'apr_', 'pg_', 'pgr_', 'eyJ')):
         return '***'  # API key, personal token, JWT
     return value
 
@@ -333,16 +341,177 @@ def verify(args):
     return 1 if failed else 0
 
 
+APP_DB_USER = 'pastegate_app'
+OWNER_DB_USER = 'pastegate'  # native owner of the tables
+CONTAINER_OWNER_USER = 'pastegate_owner'  # container owner (not the image superuser)
+HEX64 = frozenset('0123456789abcdef')
+
+
+def env_assignments(text):
+    """(name, value) per assignment line of a .env file, in order."""
+    out = []
+    for line in text.splitlines():
+        if line.strip() and not line.lstrip().startswith('#') and '=' in line:
+            name, value = line.split('=', 1)
+            out.append((name.strip(), value))
+    return out
+
+
+def env_value(text, name):
+    """Last assignment wins (python-dotenv, systemd)."""
+    values = [v for n, v in env_assignments(text) if n == name]
+    return values[-1] if values else None
+
+
+def db_url_parts(url):
+    """(user, (scheme, host, port, path)) of a connection URL; None if it is none."""
+    try:
+        u = urllib.parse.urlsplit(url or '')
+        if not u.scheme or not u.username or not u.hostname:
+            return None
+        return u.username, (u.scheme, u.hostname, u.port, u.path)
+    except ValueError:
+        return None
+
+
+def env_problems(after, native, before=None, migration=None):
+    """What is wrong with .env after an install or update (empty list: all right).
+
+    Always: DATABASE_URL is the app login pastegate_app and .env has no
+    MIGRATION_DATABASE_URL (the owner login lives only in the root-only
+    migration.env). With migration (the content of migration.env): its
+    MIGRATION_DATABASE_URL is the owner (natively pastegate, in a container
+    pastegate_owner) of the same database.
+    With before (the .env before the update), the only allowed changes are:
+    DATABASE_URL moved to pastegate_app (same scheme, host, port and database),
+    MIGRATION_DATABASE_URL removed (it moved to migration.env), INTEGRATIONS_KEY
+    and DATA_KEK added (64 hex digits each) when they were not set. Every other
+    line stays as it was. After every install and update DATA_KEK is set (64
+    hex digits): the app does not start without it.
+    Natively the owner login in migration.env is the one from before: the old
+    MIGRATION_DATABASE_URL, or the old DATABASE_URL when that was the owner (0.2).
+    Messages name keys only, never values.
+    """
+    problems = []
+    app = db_url_parts(env_value(after, 'DATABASE_URL'))
+    if app is None or app[0] != APP_DB_USER:
+        problems.append(f'DATABASE_URL is not the login {APP_DB_USER}')
+    kek = env_value(after, 'DATA_KEK')
+    if not kek or len(kek) != 64 or not set(kek) <= HEX64:
+        problems.append('DATA_KEK is missing or not 64 hex digits')
+    if any(n == 'MIGRATION_DATABASE_URL' for n, _ in env_assignments(after)):
+        problems.append('MIGRATION_DATABASE_URL in .env (the owner login belongs in migration.env)')
+    mig_value = env_value(migration, 'MIGRATION_DATABASE_URL') if migration is not None else None
+    if migration is not None:
+        owner = OWNER_DB_USER if native else CONTAINER_OWNER_USER
+        mig = db_url_parts(mig_value)
+        if mig is None or mig[0] != owner:
+            problems.append(f'MIGRATION_DATABASE_URL in migration.env is not the owner {owner}')
+        elif app is not None and mig[1][1:] != app[1][1:]:
+            problems.append('MIGRATION_DATABASE_URL and DATABASE_URL point to different databases')
+    if before is None:
+        return problems
+
+    old_url = env_value(before, 'DATABASE_URL')
+    old_mig = env_value(before, 'MIGRATION_DATABASE_URL')
+    if native and migration is not None:
+        old_owner = old_mig if old_mig else old_url
+        old_parts = db_url_parts(old_owner)
+        if old_parts is not None and old_parts[0] != APP_DB_USER and mig_value != old_owner:
+            problems.append('MIGRATION_DATABASE_URL in migration.env is not the owner login from before the update')
+    added_keys = {name for name in ('INTEGRATIONS_KEY', 'DATA_KEK') if not env_value(before, name)}
+    kept = []
+    for line in after.splitlines():
+        name, _, value = line.partition('=')
+        if name == 'MIGRATION_DATABASE_URL':
+            continue  # reported above
+        if name in added_keys:
+            if len(value) != 64 or not set(value) <= HEX64:
+                problems.append(f'{name} added, but not 64 hex digits')
+            continue
+        kept.append(line)
+    old_lines = [line for line in before.splitlines() if not line.startswith('MIGRATION_DATABASE_URL=')]
+    if len(kept) != len(old_lines):
+        problems.append(f'.env has {len(kept)} other lines after the update, {len(old_lines)} before')
+        return problems
+    for old, new in zip(old_lines, kept, strict=True):
+        if old == new:
+            continue
+        if old.startswith('DATABASE_URL=') and new.startswith('DATABASE_URL='):
+            o, n = db_url_parts(old.split('=', 1)[1]), db_url_parts(new.split('=', 1)[1])
+            if o is None or n is None or o[0] == APP_DB_USER or n[0] != APP_DB_USER or o[1] != n[1]:
+                problems.append('DATABASE_URL changed in another way than moving to the app login')
+            continue
+        name = old.split('=', 1)[0] if '=' in old else 'a comment or blank line'
+        problems.append(f'.env: {name} was changed by the update')
+    return problems
+
+
+def migration_env_file_problems(path):
+    """The owner login file must be a regular file of root:root, mode 600, one link,
+    in a root-owned directory that group and others cannot write."""
+    problems = []
+    try:
+        st = os.lstat(path)
+        dst = os.lstat(os.path.dirname(path) or '.')
+    except OSError:
+        return [f'{path} is missing']
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        problems.append(f'{path} is not a regular file with one link')
+    if (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) != (0, 0, 0o600):
+        problems.append(f'{path} is not root:root 600')
+    if not stat.S_ISDIR(dst.st_mode) or dst.st_uid != 0 or dst.st_mode & 0o022:
+        problems.append(f'{os.path.dirname(path)} is not a root directory closed for group and others')
+    return problems
+
+
+def env_check(args):
+    with open(args.after, encoding='utf-8') as f:
+        after = f.read()
+    before = None
+    if args.before:
+        with open(args.before, encoding='utf-8') as f:
+            before = f.read()
+    migration = None
+    problems = []
+    if args.migration_env:
+        problems += migration_env_file_problems(args.migration_env)
+        if not problems:
+            with open(args.migration_env, encoding='utf-8') as f:
+                migration = f.read()
+    problems += env_problems(after, args.runtime == 'native', before, migration)
+    for p in problems:
+        print(f'FAIL {p}', file=sys.stderr)
+    if problems:
+        return 1
+    print(
+        f'ok   .env: app login {APP_DB_USER}'
+        + (', owner login only in migration.env (root 600)' if migration is not None else '')
+        + (', only allowed changes' if before is not None else '')
+    )
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=['seed', 'verify'])
+    ap.add_argument('command', choices=['seed', 'verify', 'env'])
     ap.add_argument('--base', default='https://localhost')
-    ap.add_argument('--state', required=True)
+    ap.add_argument('--state')
+    ap.add_argument('--runtime', choices=['native', 'docker', 'podman'])
+    ap.add_argument('--after', help='env: the .env to check')
+    ap.add_argument('--before', help='env: the .env before the update')
+    ap.add_argument('--migration-env', help='env: the root-only file with the owner login')
     ap.add_argument('--token')
-    ap.add_argument('--token-file', default='/var/lib/pastegate/SETUP_TOKEN')
+    ap.add_argument('--token-file', default='/var/lib/antipastar/SETUP_TOKEN')
     ap.add_argument('--expect-version')
     ap.add_argument('--cafile', help='CA or self-signed certificate to trust')
     args = ap.parse_args()
+    if args.command == 'env':
+        if not args.runtime or not args.after:
+            ap.error('env needs --runtime and --after')
+        return env_check(args)
+    if not args.state:
+        ap.error(f'{args.command} needs --state')
     if not args.base.startswith('https://'):
         ap.error('--base must be an https:// URL (TLS is always verified)')
     if args.cafile:

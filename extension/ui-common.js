@@ -1,4 +1,4 @@
-// Pastegate – ui-common.js
+// Antipastar – ui-common.js
 // Helpers shared by the extension pages (popup, options, onboarding).
 // Needs i18n.js (t, tRule, getI18nLang) loaded before.
 
@@ -7,6 +7,12 @@ function applyI18n(root = document) {
   document.documentElement.lang = getI18nLang();
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of root.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
+  // Author and repository links: names and URLs come from i18n.js only
+  for (const el of root.querySelectorAll('[data-author-link]')) {
+    el.textContent = AUTHOR_NAME;
+    el.href = AUTHOR_URL;
+  }
+  for (const el of root.querySelectorAll('[data-repo-link]')) el.href = REPO_URL;
 }
 
 function formatTime(ts, opts = { dateStyle: 'short', timeStyle: 'short' }) {

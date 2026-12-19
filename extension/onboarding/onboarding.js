@@ -1,5 +1,5 @@
-// Pastegate – onboarding.js
-// First-install page: what Pastegate does, the privacy promise and a test field.
+// Antipastar – onboarding.js
+// First-install page: what Antipastar does, the privacy promise and a test field.
 // content.js runs on this page too and shows the real warning; on extension
 // pages it does not count, record or report anything (demo mode).
 
@@ -14,8 +14,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   render();
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[PG_LANG_KEY]) {
-      setI18nLang(changes[PG_LANG_KEY].newValue);
+    if (area === 'local' && changes[AP_LANG_KEY]) {
+      setI18nLang(changes[AP_LANG_KEY].newValue);
       render();
     }
   });

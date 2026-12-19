@@ -10,9 +10,9 @@ from sqlalchemy import func, select, text
 
 from app.core import retention
 from app.core.config import get_settings
-from app.core.database import SessionLocal
 from app.models.models import SiemIntegration, SiemOutbox
 from app.siem import worker as w
+from tests.conftest import default_org, org_session
 
 T0 = datetime(2026, 10, 27, 9, 0, tzinfo=UTC)
 
@@ -137,15 +137,15 @@ def test_url_hash_follows_the_current_setting_at_delivery(db, integration, worke
     """A row queued by an ingest that still saw "include URL hash" on, after the
     API stripped the queue: the worker leaves the hash out when it is off now."""
     integ = integration(include_url_hash=include)
-    payload = {'event': {'id': 'a'}, 'pastegate': {'device_hash': 'd', 'url_hash': 'f' * 64}}
+    payload = {'event': {'id': 'a'}, 'antipastar': {'device_hash': 'd', 'url_hash': 'f' * 64}}
     db.add(
         SiemOutbox(integration_id=integ.id, event_id=uuid.uuid4(), payload=payload, created_at=T0, next_attempt_at=T0)
     )
     db.commit()
     assert worker.run_once() == 1
     sent = _transport().sent[0][0]
-    assert sent['event'] == {'id': 'a'} and sent['pastegate']['device_hash'] == 'd'
-    assert ('url_hash' in sent['pastegate']) is include
+    assert sent['event'] == {'id': 'a'} and sent['antipastar']['device_hash'] == 'd'
+    assert ('url_hash' in sent['antipastar']) is include
 
 
 def test_batches_by_transport_size(db, integration, worker):
@@ -469,7 +469,7 @@ def test_transport_of_a_disabled_integration_is_closed(db, integration, worker):
 def test_concurrent_claims_are_disjoint(db, integration):
     integ = integration()
     ids = _queue(db, integ, 10)
-    with SessionLocal() as a, SessionLocal() as b:
+    with org_session(default_org()) as a, org_session(default_org()) as b:
         first = w.claim(a, integ.id, 6, T0)  # a keeps its row locks open
         second = w.claim(b, integ.id, 10, T0)  # SKIP LOCKED: only the rest
         a.commit()
@@ -481,10 +481,10 @@ def test_concurrent_claims_are_disjoint(db, integration):
 def test_lease_blocks_other_workers_until_it_expires(db, integration):
     integ = integration()
     _queue(db, integ, 3)
-    with SessionLocal() as s:
+    with org_session(default_org()) as s:
         assert len(w.claim(s, integ.id, 10, T0)) == 3
         s.commit()
-    with SessionLocal() as s:
+    with org_session(default_org()) as s:
         assert w.claim(s, integ.id, 10, T0 + timedelta(seconds=w.LEASE_SECONDS - 1)) == []
         # The first worker died: after the lease the rows go out again
         again = w.claim(s, integ.id, 10, T0 + timedelta(seconds=w.LEASE_SECONDS + 1))
@@ -552,7 +552,7 @@ def test_slow_destination_does_not_shorten_the_next_lease(db, integration, clock
 
     class Checking(FakeTransport):
         def send(self, documents, deadline=None):
-            with SessionLocal() as other:  # a second worker at this moment
+            with org_session(default_org()) as other:  # a second worker at this moment
                 seen.append(len(w.claim(other, b.id, 10, clock.now)))
                 other.commit()
             super().send(documents, deadline)
@@ -580,7 +580,7 @@ def test_outcome_after_the_lease_expired_is_ignored(db, integration, clock, monk
     class Overtaken(FakeTransport):
         def send(self, documents, deadline=None):
             clock.advance(seconds=w.LEASE_SECONDS + 1)
-            with SessionLocal() as other:
+            with org_session(default_org()) as other:
                 retaken.extend(w.claim(other, integ.id, 10, clock.now))
                 other.commit()
             if outcome == 'transient':
@@ -639,7 +639,7 @@ def test_outbox_retention(db, integration):
     _queue(db, integ, 1, created_at=now - timedelta(days=91))  # expired
     _queue(db, integ, 1, created_at=now - timedelta(days=1))  # kept
 
-    result = retention.run_cleanup(db)
+    result = retention.run_cleanup()
     assert result['siem_outbox'] == {'delivered': 2, 'dead': 1, 'expired': 1, 'dropped': 0}
     assert _count(db) == 3
 
@@ -651,7 +651,7 @@ def test_backlog_limit_drops_the_oldest(db, integration, monkeypatch):
     ids = _queue(db, full, 5, created_at=now)
     _queue(db, other, 3, created_at=now)
 
-    result = retention.run_cleanup(db)
+    result = retention.run_cleanup()
     assert result['siem_outbox']['dropped'] == 2
     db.expire_all()
     remaining = db.scalars(
@@ -665,10 +665,10 @@ def test_backlog_limit_drops_the_oldest(db, integration, monkeypatch):
 
 def test_outbox_cleanup_failure_does_not_stop_retention(db, monkeypatch):
     def broken(session, now):
-        session.execute(text('SELECT 1 / 0'))
+        session.connection().execute(text('SELECT 1 / 0'))
 
     monkeypatch.setattr(retention.siem_outbox, 'cleanup', broken)
-    result = retention.run_cleanup(db)
+    result = retention.run_cleanup()
     assert result['siem_outbox'] == {} and result['events'] == 0
 
 
@@ -799,7 +799,7 @@ def test_udp_oversized_message_end_to_end(db, integration, worker):
             '@timestamp': '2026-10-27T09:14:00Z',
             'event': {'id': i, 'action': 'blocked'},
             'url': {'domain': domain},
-            'pastegate': {'severity': 'high', 'findings': []},
+            'antipastar': {'severity': 'high', 'findings': []},
         }
 
     payloads = [doc('a'), doc('huge', 'x' * 3000), doc('c')]

@@ -2,7 +2,7 @@
 // With timeout, retry logic for 5xx, clean 401 handling and network error recovery.
 
 import { FALLBACK_LANG, isLang, makeT } from './i18n'
-import type { CustomRule, CustomRuleInput, CustomRuleKind, CustomRuleConfig } from '../types'
+import type { CustomRule, CustomRuleInput, CustomRuleKind, CustomRuleConfig, User } from '../types'
 
 const BASE = '/api/v1'
 
@@ -12,9 +12,66 @@ const RETRY_ATTEMPTS = 2 // 1 initial attempt + 2 retries = 3 attempts on 5xx/ne
 const RETRY_DELAY_MS = 800 // Base delay; doubles with each retry
 const NON_RETRY_METHODS = new Set(['POST', 'DELETE', 'PATCH']) // retry mutating methods only on pure network errors
 
-function getToken(): string | null {
-  return localStorage.getItem('pg_token')
+// Session: the JWT and the organisation it was issued for. Every request names
+// the organisation (X-Antipastar-Org); the server refuses a token of another one.
+const TOKEN_KEY = 'ap_token'
+const ORG_KEY = 'ap_org'
+
+// Keys of the former product name: moved once to the new keys, so a session
+// survives the rename. An existing new key wins; the old key is removed.
+const LEGACY_KEYS: [string, string][] = [
+  ['pg_token', TOKEN_KEY],
+  ['pg_org', ORG_KEY],
+]
+
+function migrateStoredSession() {
+  try {
+    for (const [oldKey, newKey] of LEGACY_KEYS) {
+      const old = localStorage.getItem(oldKey)
+      if (old === null) continue
+      if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, old)
+      localStorage.removeItem(oldKey)
+    }
+  } catch {
+    /* storage unavailable (private mode) */
+  }
 }
+migrateStoredSession()
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+export function getOrg(): string | null {
+  return localStorage.getItem(ORG_KEY)
+}
+
+export function setSession(token: string, org: string | null | undefined) {
+  localStorage.setItem(TOKEN_KEY, token)
+  if (org) localStorage.setItem(ORG_KEY, org)
+  else localStorage.removeItem(ORG_KEY)
+}
+
+// Organisation of a token that came without one (Azure SSO callback): from /auth/me
+export function setSessionOrg(org: string) {
+  localStorage.setItem(ORG_KEY, org)
+}
+
+export function clearSession() {
+  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(ORG_KEY)
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getToken()
+  if (!token) return {}
+  const org = getOrg()
+  return { Authorization: `Bearer ${token}`, ...(org ? { 'X-Antipastar-Org': org } : {}) }
+}
+
+// Requests whose 401 means wrong credentials or an expired login step, not an
+// ended session: no redirect, the caller shows the message
+const NO_SESSION_PATHS = ['/auth/login', '/auth/select-org']
 
 function sleep(ms: number) {
   return new Promise(r => setTimeout(r, ms))
@@ -46,7 +103,6 @@ function tr(key: string, vars?: Record<string, string | number>): string {
 }
 
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const token = getToken()
   const method = (opts.method || 'GET').toUpperCase()
   const url = `${BASE}${path}`
   const init: RequestInit = {
@@ -54,7 +110,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       'Accept-Language': requestLang,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...authHeaders(),
       ...opts.headers,
     },
   }
@@ -65,10 +121,12 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
     try {
       const res = await fetchWithTimeout(url, init)
 
-      // 401: token expired or invalid → log out. On the login request itself,
-      // 401 means wrong credentials – handled by the generic 4xx branch below.
-      if (res.status === 401 && !path.startsWith('/auth/login')) {
-        localStorage.removeItem('pg_token')
+      // 401: token expired, revoked, from before 0.3 (no organisation) or for
+      // another organisation (auth.org_mismatch) → end the session and sign in
+      // again. On the login requests, 401 means wrong credentials – handled by
+      // the generic 4xx branch below.
+      if (res.status === 401 && !NO_SESSION_PATHS.some(p => path.startsWith(p))) {
+        clearSession()
         // Avoid a redirect loop if we are already on /login
         if (!window.location.pathname.startsWith('/login')) {
           window.location.href = '/login'
@@ -132,14 +190,42 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
 
 // ── Auth ──────────────────────────────────────────────────────────
 
+export interface OrgChoice {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface LoginResponse {
+  access_token: string
+  role: string
+  totp_required: boolean
+  org_id?: string | null
+  // MULTI_TENANT and several organisations: choose one with selectOrg
+  org_required?: boolean
+  select_token?: string | null
+  orgs?: OrgChoice[] | null
+}
+
 export const auth = {
   login: (username: string, password: string, totp_code?: string) =>
-    request<{ access_token: string; role: string; totp_required: boolean }>('/auth/login', {
+    request<LoginResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password, totp_code }),
     }),
 
-  me: () => request<{ username: string; email: string; role: string; totp_enabled: boolean }>('/auth/me'),
+  selectOrg: (select_token: string, org_id: string) =>
+    request<LoginResponse>('/auth/select-org', {
+      method: 'POST',
+      body: JSON.stringify({ select_token, org_id }),
+    }),
+
+  // Organisations the user can switch to (the current one included)
+  orgs: () => request<OrgChoice[]>('/auth/orgs'),
+  switchOrg: (org_id: string) =>
+    request<LoginResponse>('/auth/switch-org', { method: 'POST', body: JSON.stringify({ org_id }) }),
+
+  me: () => request<User>('/auth/me'),
 
   // Revokes the current JWT server-side
   logout: () => request('/auth/logout', { method: 'POST' }).catch(() => {}),
@@ -353,7 +439,6 @@ export const extensionBuilder = {
     replace_previous = false,
     report_identity = false,
   ): Promise<Blob> => {
-    const token = getToken()
     const body: any = { lang, key_id, replace_previous, report_identity }
     if (server_url) body.server_url = server_url
 
@@ -362,7 +447,7 @@ export const extensionBuilder = {
       headers: {
         'Content-Type': 'application/json',
         'Accept-Language': requestLang,
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authHeaders(),
       },
       body: JSON.stringify(body),
     })
@@ -395,7 +480,8 @@ export const users = {
 // ── Viewer ────────────────────────────────────────────────────────
 
 export const viewer = {
-  events: () => request<{ items: any[] }>('/admin/viewer/events'),
+  // no_devices: the viewer has no device assignment (empty state)
+  events: () => request<{ items: any[]; no_devices?: boolean }>('/admin/viewer/events'),
 }
 
 // ── Viewer device assignments ─────────────────────────────────────
@@ -432,10 +518,17 @@ async function setupReq<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const setupApi = {
-  status: () => setupReq<{ needs_setup: boolean; has_admin: boolean }>('/status'),
+  status: () => setupReq<{ needs_setup: boolean; has_admin: boolean; org_name?: string | null }>('/status'),
   verifyToken: (token: string) => setupReq<{ valid: boolean; has_admin: boolean }>('/verify-token', { token }),
-  createAdmin: (token: string, username: string, email: string, password: string) =>
-    setupReq<{ id: string; username: string; role: string }>('/create-admin', { token, username, email, password }),
+  // org_name (optional): name of the organisation; left out keeps the current one
+  createAdmin: (token: string, username: string, email: string, password: string, org_name?: string) =>
+    setupReq<{ id: string; username: string; role: string }>('/create-admin', {
+      token,
+      username,
+      email,
+      password,
+      ...(org_name ? { org_name } : {}),
+    }),
   initTotp: (token: string) => setupReq<{ secret: string; qr_uri: string; qr_image: string }>('/init-totp', { token }),
   confirmTotp: (token: string, totp_code: string) =>
     setupReq<{ totp_enabled: boolean }>('/confirm-totp', { token, totp_code }),

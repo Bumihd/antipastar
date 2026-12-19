@@ -15,9 +15,10 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 import app.siem.transports  # noqa: F401  (registers the transports with the worker)
 from app import __version__
 from app.api import admin, auth, config, custom_rules, data, events, meta, setup, siem, sso
-from app.core import migrations, ratelimit, retention
+from app.core import dbcheck, keys, ratelimit, retention, tenancy
+from app.core.brand import PRODUCT_NAME, PRODUCT_SLUG
 from app.core.config import get_settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine
 from app.core.i18n import _, parse_accept_language, request_lang, translate
 from app.core.logging import configure_logging, new_request_id, request_id_var
 from app.siem import worker as siem_worker
@@ -34,8 +35,7 @@ RATE_LIMIT_MAX = 10
 
 
 def run_startup_cleanup() -> dict | None:
-    with SessionLocal() as db:
-        return retention.run_cleanup(db)
+    return retention.run_cleanup(SessionLocal)
 
 
 async def _cleanup_loop(log) -> None:
@@ -66,26 +66,80 @@ async def _siem_loop(log) -> None:
         worker.close()
 
 
+# ── Database login and schema check (app/core/dbcheck.py) ─────────
+DB_CHECK_WAIT_SECONDS = 30
+
+
+def check_database(log) -> None:
+    deadline = time.monotonic() + DB_CHECK_WAIT_SECONDS
+    while True:
+        try:
+            report = dbcheck.check(engine)
+            break
+        except OperationalError:
+            if time.monotonic() >= deadline:
+                if settings.debug:
+                    log.warning('Database check failed: database not reachable.', extra={'event': 'db_check_failed'})
+                    return
+                raise
+            time.sleep(2)
+    if report['ok']:
+        return
+    message = (
+        'Database check failed: ' + '; '.join(report['problems']) + ' – run "python -m app.cli check-db". '
+        'DATABASE_URL must be the application login (not the owner), and the schema must be '
+        'migrated with "python -m app.cli migrate".'
+    )
+    extra = {'event': 'db_check_failed', **{k: v for k, v in report.items() if k != 'ok'}}
+    if settings.debug:
+        log.warning(message, extra=extra)
+        return
+    log.error(message, extra=extra)
+    raise RuntimeError(message)
+
+
+# ── Data keys (app/core/keys.py) ──────────────────────────────────
+# DATA_KEK must be set and valid, and every active organisation must have a
+# data key it opens. Also with DEBUG: without them no device can be hashed
+# and no identity opened. Only an unreachable database is tolerated in DEBUG
+# (as in check_database).
+
+
+def check_keys(log) -> None:
+    try:
+        problems = keys.check_org_keys(SessionLocal)
+    except keys.KeyStoreError as exc:
+        problems = [str(exc)]
+    except OperationalError:
+        if settings.debug:
+            log.warning('Data key check failed: database not reachable.', extra={'event': 'key_check_failed'})
+            return
+        raise
+    if not problems:
+        return
+    message = (
+        'Data key check failed: ' + '; '.join(problems) + ' – DATA_KEK in .env must be the key the data keys '
+        'were created with, and "python -m app.cli migrate" must have run.'
+    )
+    log.error(message, extra={'event': 'key_check_failed'})
+    raise RuntimeError(message)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging(debug=settings.debug)
     import logging
 
-    log = logging.getLogger('pastegate')
+    log = logging.getLogger(PRODUCT_SLUG)
     log.info('startup', extra={'event': 'startup', 'version': app.version})
 
-    # The schema comes from Alembic only (app.cli migrate / alembic upgrade head),
-    # never from create_all() here – otherwise new tables appear without their
-    # migration and the revision no longer describes the schema.
-    try:
-        current, head = migrations.current_revision(), migrations.head_revision()
-        if current != head:
-            log.warning(
-                'Database schema is not at head – run "python -m app.cli migrate".',
-                extra={'event': 'schema_outdated', 'current': current, 'head': head},
-            )
-    except SQLAlchemyError:
-        log.warning('Schema revision could not be read.', extra={'event': 'schema_check_failed'})
+    # The schema comes from Alembic only (app.cli migrate / alembic upgrade head,
+    # run by the installer before the app starts), never from create_all() here.
+    # The app refuses to start on an outdated schema or a login that could
+    # bypass row-level security (DEBUG: warning only).
+    check_database(log)
+    # Before anything writes (cleanup, SIEM worker)
+    check_keys(log)
     try:
         run_startup_cleanup()
     except Exception:
@@ -100,7 +154,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title='Pastegate API',
+    title=f'{PRODUCT_NAME} API',
     version=__version__,
     docs_url='/api/docs' if settings.debug else None,
     redoc_url=None,
@@ -175,7 +229,7 @@ async def request_id_middleware(request: Request, call_next):
 
         # Access log only for API endpoints, not for static assets
         if request.url.path.startswith('/api/'):
-            logging.getLogger('pastegate.access').info(
+            logging.getLogger(f'{PRODUCT_SLUG}.access').info(
                 f'{request.method} {request.url.path} {response.status_code}',
                 extra={
                     'event': 'http_request',
@@ -230,7 +284,7 @@ async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     ip = request.client.host if request.client else 'unknown'
 
-    if path in ('/api/v1/auth/login', '/api/v1/auth/ldap/login'):
+    if path in ('/api/v1/auth/login', '/api/v1/auth/select-org', '/api/v1/auth/ldap/login'):
         try:
             limited = await run_in_threadpool(_login_rate_limited, ip)
         except SQLAlchemyError:
@@ -285,6 +339,7 @@ app.include_router(data.router)
 app.include_router(custom_rules.router)
 app.include_router(siem.router)
 app.include_router(sso.router)
+app.include_router(sso.admin_router)
 app.include_router(setup.router)
 app.include_router(meta.router)
 
@@ -306,9 +361,7 @@ def healthz():
     db_error = None
     try:
         with SessionLocal() as db:
-            from sqlalchemy import text as _text
-
-            db.execute(_text('SELECT 1'))
+            tenancy.ping(db)
             db_ok = True
     except Exception as e:
         db_error = type(e).__name__

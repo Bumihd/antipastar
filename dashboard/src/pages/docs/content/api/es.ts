@@ -157,7 +157,7 @@ const es: ApiDoc = {
         lang: '"de" | "en" | "fr" | "es" (opcional; por defecto, el idioma de la organización)',
         key_id: 'string – UUID de una clave base activa',
         server_url:
-          'string (opcional) – p. ej. https://pastegate.example.com o http://10.0.0.10; por defecto, SERVER_URL del archivo .env',
+          'string (opcional) – p. ej. https://antipastar.example.com o http://10.0.0.10; por defecto, SERVER_URL del archivo .env',
         replace_previous:
           'boolean (por defecto false) – revocar las claves de despliegue anteriores de esta clave base',
         report_identity:
@@ -166,7 +166,7 @@ const es: ApiDoc = {
     },
     data_stats: {
       description:
-        'Cifras agregadas de la organización para paneles externos: disponibles para todos los roles, sin datos personales. Acepta un token personal (pgr_…, creado en **Acceso API**) o un JWT del panel. Límite: 120 solicitudes/minuto por token.',
+        'Cifras agregadas de la organización para paneles externos: disponibles para todos los roles, sin datos personales. Acepta un token personal (apr_…, creado en **Acceso API**) o un JWT del panel. Límite: 120 solicitudes/minuto por token.',
       query: {
         days: 'integer 1–365 (por defecto 30) – periodo incluido hoy',
       },

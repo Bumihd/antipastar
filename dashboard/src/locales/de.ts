@@ -11,7 +11,7 @@ const de: Messages = {
   audit_actor_system: 'System',
   apiaccess_h1: 'API-Zugang',
   apiaccess_intro:
-    'Pastegate-Kennzahlen in eigene Dashboards holen – Grafana, Jira, Power BI oder Skripte. Persönlichen Token anlegen und als Bearer-Header mitschicken.',
+    '{product}-Kennzahlen in eigene Dashboards holen – Grafana, Jira, Power BI oder Skripte. Persönlichen Token anlegen und als Bearer-Header mitschicken.',
   apiaccess_docs_link: 'API-Dokumentation →',
   apiaccess_copy: 'Kopieren',
   apiaccess_new_h2: 'Neuer Token',
@@ -58,13 +58,13 @@ const de: Messages = {
   assign_note_placeholder: 'Notiz (optional, z.B. Laptop Vertrieb)',
   assign_dev_events: '{count} Events',
   assign_no_devices:
-    'Noch keine Geräte registriert. Geräte werden automatisch erfasst sobald die Pastegate-Extension das erste Event sendet.',
+    'Noch keine Geräte registriert. Geräte werden automatisch erfasst sobald die {product}-Extension das erste Event sendet.',
   assign_no_viewers:
     'Keine Viewer-Accounts vorhanden. Zuerst unter Benutzer → Benutzer anlegen einen Account mit der Rolle "viewer" erstellen.',
   settings_enabled: 'Aktiviert',
   settings_disabled: 'Deaktiviert',
   settings_azure_rolemap:
-    'Rollen-Mapping: Azure AD Groups werden automatisch auf Pastegate-Rollen gemappt. Gruppen-Namen:',
+    'Rollen-Mapping: Azure AD Groups werden automatisch auf {product}-Rollen gemappt. Gruppen-Namen:',
   settings_ldap_rolemap_pre: 'Rollen-Mapping via AD-Gruppen:',
   settings_ldap_rolemap_post: 'etc. Mitgliedschaft wird beim Login geprüft.',
   settings_ldap_phase2:
@@ -87,6 +87,7 @@ const de: Messages = {
   nav_2fa: '2FA einrichten',
   nav_assignments: 'Gerätezuweisung',
   nav_logout: 'Abmelden',
+  credit_by: 'von',
   sec_overview: 'Übersicht',
   sec_security: 'Security',
   sec_reporting: 'Reporting',
@@ -278,7 +279,7 @@ const de: Messages = {
   build_key_recommendation: 'Empfehlung: Dedizierter Key pro Abteilung oder Rollout-Gruppe.',
   build_server_url: 'Server-URL',
   build_url_mode_auto: 'Automatisch (aus .env, mit HTTPS-Auto-Detect)',
-  build_url_mode_https_domain: 'HTTPS + Domain (z.B. https://pastegate.firma.de)',
+  build_url_mode_https_domain: 'HTTPS + Domain (z.B. https://antipastar.firma.de)',
   build_url_mode_http_domain: 'HTTP + Domain (nur für interne Tests!)',
   build_url_mode_https_ip: 'HTTPS + IP-Adresse (mit selbst-signiertem Cert)',
   build_url_mode_http_ip: 'HTTP + IP-Adresse (z.B. http://10.0.0.10)',
@@ -318,7 +319,7 @@ const de: Messages = {
   assign_empty: 'Keine Zuweisungen.',
   devices_empty: 'Noch keine Geräte registriert.',
   twofa_compatible: 'Kompatibel mit',
-  viewer_intro: 'Pastegate schützt deine Daten.',
+  viewer_intro: '{product} schützt deine Daten.',
   viewer_all_clear: 'Alles sicher',
   assign_err_pick_both: 'Bitte User und Gerät auswählen.',
   settings_section_data: 'Datenhaltung',
@@ -331,7 +332,7 @@ const de: Messages = {
     'Wenn du versuchst sensible Informationen (Passwörter, API-Keys, Kreditkartennummern) in eine Website einzufügen, wird das erkannt und du wirst gewarnt. Diese Ereignisse werden hier protokolliert – ausschließlich für dich sichtbar.',
   viewer_stat_total: 'Ereignisse gesamt',
   viewer_recent: 'Letzte Ereignisse',
-  viewer_no_events: 'Keine Ereignisse – Pastegate ist aktiv und schützt dich.',
+  viewer_no_events: 'Keine Ereignisse – {product} ist aktiv und schützt dich.',
   viewer_unknown_rule: 'Unbekannte Regel',
   status_ignored: 'Ignoriert',
   status_blocked: 'Blockiert',
@@ -350,7 +351,7 @@ const de: Messages = {
   setup_subtitle: 'Richte den ersten Admin-Account und die Extension-Anbindung ein.',
   setup_step_token: 'Setup-Token',
   setup_token_hint:
-    'Das Token wurde am Ende der Installation im Terminal angezeigt (Datei /var/lib/pastegate/SETUP_TOKEN).',
+    'Das Token wurde am Ende der Installation im Terminal angezeigt (Datei /var/lib/antipastar/SETUP_TOKEN).',
   setup_token_label: 'SETUP_TOKEN',
   setup_step_admin: 'Admin-Account anlegen',
   setup_username: 'Benutzername',
@@ -583,7 +584,7 @@ const de: Messages = {
   siem_delete_confirm:
     'Integration „{name}“ löschen? Ihre Warteschlange wird mitgelöscht: {n} wartende Dokumente werden verworfen und nie zugestellt.',
   siem_test_queued:
-    'Testereignis für „{name}“ eingereiht; es wird in wenigen Sekunden zugestellt. Im SIEM nach dem Dataset pastegate.test suchen.',
+    'Testereignis für „{name}“ eingereiht; es wird in wenigen Sekunden zugestellt. Im SIEM nach dem Dataset antipastar.test suchen.',
   siem_paused_until: 'Nach fehlgeschlagenen Zustellungen pausiert bis {time}',
   siem_failures: '{n} fehlgeschlagene Zustellungen in Folge',
   siem_insecure: 'Unverschlüsselt (TCP/UDP): Ereignisse werden im Klartext gesendet',
@@ -660,8 +661,20 @@ const de: Messages = {
   siem_hint_tls_server_name: 'Name, der im Serverzertifikat geprüft wird. Leer: der Host.',
   siem_hint_tls_client_cert_pem: 'Für Mutual TLS. Braucht den privaten Schlüssel unten.',
   siem_hint_filename:
-    'Ein einfacher Dateiname mit Endung .jsonl, geschrieben nach SIEM_FILE_DIR auf dem Server (Standard /var/log/pastegate).',
+    'Ein einfacher Dateiname mit Endung .jsonl, geschrieben nach SIEM_FILE_DIR auf dem Server (Standard /var/log/antipastar).',
   siem_hint_endpoint: 'Logs-Ingestion-Endpunkt des Data Collection Endpoints bzw. der Regel, https://<host> ohne Pfad.',
+  login_org_choose: 'Organisation auswählen',
+  login_btn_org: 'Weiter',
+  org_switch_label: 'Organisation',
+  org_switch_failed: 'Die Organisation konnte nicht gewechselt werden.',
+  users_single_admin:
+    'Diese Organisation hat nur einen Admin. Gib einer zweiten Person die Admin-Rolle, damit sich niemand aussperrt.',
+  assign_expires: 'läuft ab am {date}',
+  viewer_empty_title: 'Dir sind noch keine Geräte zugeordnet',
+  viewer_empty_body:
+    'Deine Ereignisse erscheinen hier, sobald ein Administrator dein Gerät deinem Konto zuordnet. Wende dich an dein IT-Security-Team, wenn du hier Daten erwartet hast.',
+  setup_org_name: 'Name der Organisation (optional)',
+  setup_org_name_hint: 'Wird im Dashboard angezeigt. Du kannst den aktuellen Namen behalten.',
 }
 
 export default de

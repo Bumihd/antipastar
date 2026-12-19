@@ -1,4 +1,4 @@
-# Pastegate — Manual Verification Checklist (real SaaS editors)
+# Antipastar — Manual Verification Checklist (real SaaS editors)
 
 These editors cannot be reliably reproduced locally and must be verified **manually**
 on the real site. Prerequisite: extension installed and configured against a
@@ -10,7 +10,7 @@ reachable server (`config.js` from "Build Extension" or MDM).
 - IBAN: `DE89 3704 0044 0532 0130 00`
 
 **Always check per editor:**
-1. **Detection** — the Pastegate overlay appears on paste.
+1. **Detection** — the Antipastar overlay appears on paste.
 2. **Block** — click "Block": the text is **not** inserted.
 3. **Paste anyway** — click: the text appears at the cursor position.
 4. **Selection** — if text was selected beforehand, it is replaced correctly / the cursor ends up in the right place.
@@ -44,7 +44,7 @@ reachable server (`config.js` from "Build Extension" or MDM).
 
 - [ ] HTTPS server: extension connects without the 301 redirect problem (MV3 does not reliably follow 301).
 - [ ] Internal HTTP server (192.168.*/10.*/localhost): stays `http://` (no forced HTTPS upgrade).
-- [ ] In the service worker console, `await pgDiagnose()` shows `connection.ok = true`.
+- [ ] In the service worker console, `await apDiagnose()` shows `connection.ok = true`.
 - [ ] Event delivery < 250 ms (overlay triggers an immediate flush).
 - [ ] Popup shows correct server status + pending queue (status display only, no config panel).
 
@@ -53,7 +53,7 @@ reachable server (`config.js` from "Build Extension" or MDM).
 Resolution: `/config` `default_lang` > MDM `lang` > `config.js` `lang` > `en`.
 The language is chosen on the options page only (the popup has no switcher); with an org language
 the user can only choose between it and English. Check status at any time via
-`await pgDiagnose()` (`config.lang`, `org_lang`, `org_lang_server`, `lang_override`).
+`await apDiagnose()` (`config.lang`, `org_lang`, `org_lang_server`, `lang_override`).
 
 - [ ] Set dashboard language to French, rebuild/reinstall the extension: popup texts in French,
       the options page language list shows "Français" (selected) and "English".
@@ -71,7 +71,7 @@ the user can only choose between it and English. Check status at any time via
 ## Organization rules (dashboard -> `/config` `custom_rules`)
 
 - [ ] Create a rule in the dashboard (e.g. pattern `KD-\d{6}`, severity high), run `await syncConfig()` in the SW:
-      `await pgDiagnose()` shows `custom_rules.received = 1`, `custom_rules.active = 1`.
+      `await apDiagnose()` shows `custom_rules.received = 1`, `custom_rules.active = 1`.
 - [ ] Paste `KD-123456` into a text field: overlay shows name and description exactly as in the dashboard
       (regardless of UI language), without reloading the tab.
 - [ ] Event appears in the dashboard with the rule's `rule_id` (`custom_…`) and its severity.

@@ -6,6 +6,7 @@ import type { Lang } from '../../lib/i18n'
 import { Card, Btn, Alert } from '../../components/ui/Card'
 import { LanguageSelect } from '../../components/ui/LanguageSelect'
 import { Download, Key, Globe, Server } from 'lucide-react'
+import { PRODUCT_SLUG } from '../../lib/brand'
 
 type UrlMode = 'auto' | 'https-domain' | 'http-domain' | 'https-ip' | 'http-ip' | 'custom'
 
@@ -110,7 +111,7 @@ export default function BuildExtension() {
       const objUrl = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = objUrl
-      a.download = `pastegate-extension-${lang}.zip`
+      a.download = `${PRODUCT_SLUG}-extension-${lang}.zip`
       a.click()
       URL.revokeObjectURL(objUrl)
       setSuccess(true)
@@ -226,7 +227,7 @@ export default function BuildExtension() {
                 value={domain}
                 aria-label={t('build_server_url')}
                 onChange={e => setDomain(e.target.value)}
-                placeholder="pastegate.example.com"
+                placeholder={`${PRODUCT_SLUG}.example.com`}
               />
             )}
             {(urlMode === 'https-ip' || urlMode === 'http-ip') && (

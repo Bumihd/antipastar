@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Logo } from '../components/ui/Logo'
 import { ShieldCheck, Check, Copy, KeyRound, UserCog, Languages, ArrowRight } from 'lucide-react'
 import { useLang } from '../lib/LangContext'
@@ -53,6 +53,15 @@ export default function SetupWizard() {
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
+  // Name of the organisation (optional): prefilled with the current one
+  const [orgName, setOrgName] = useState('')
+
+  useEffect(() => {
+    setupApi
+      .status()
+      .then(s => setOrgName(prev => prev || s.org_name || ''))
+      .catch(() => {})
+  }, [])
 
   const [totpSecret, setTotpSecret] = useState('')
   const [totpQr, setTotpQr] = useState('')
@@ -87,7 +96,7 @@ export default function SetupWizard() {
     run(async () => {
       if (pw.length < 12) throw new Error(t('setup_err_pw_len'))
       if (pw !== pw2) throw new Error(t('setup_err_pw_match'))
-      await setupApi.createAdmin(token.trim(), username.trim(), email.trim(), pw)
+      await setupApi.createAdmin(token.trim(), username.trim(), email.trim(), pw, orgName.trim() || undefined)
       setStep('totp')
     })
 
@@ -208,6 +217,23 @@ export default function SetupWizard() {
             <>
               <SectionTitle icon={<UserCog size={15} />} title={t('setup_step_admin')} />
               <div style={{ display: 'grid', gap: 12 }}>
+                <div>
+                  <label style={labelStyle} htmlFor="setup-org-name">
+                    {t('setup_org_name')}
+                  </label>
+                  <input
+                    id="setup-org-name"
+                    style={inputStyle}
+                    value={orgName}
+                    maxLength={128}
+                    autoComplete="organization"
+                    aria-describedby="setup-org-name-hint"
+                    onChange={e => setOrgName(e.target.value)}
+                  />
+                  <div id="setup-org-name-hint" style={{ fontSize: 11, color: 'var(--text-hint)', marginTop: 4 }}>
+                    {t('setup_org_name_hint')}
+                  </div>
+                </div>
                 <div>
                   <label style={labelStyle}>{t('setup_username')}</label>
                   <input style={inputStyle} value={username} onChange={e => setUsername(e.target.value)} />

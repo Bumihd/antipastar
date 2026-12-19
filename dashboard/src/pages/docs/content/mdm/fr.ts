@@ -2,7 +2,7 @@ import type { MdmDoc } from './types'
 
 const fr: MdmDoc = {
   intro:
-    "Comment déployer l'extension Pastegate de manière centralisée avec un outil MDM. Les utilisateurs n'ont rien à configurer — tout est géré de façon centralisée.",
+    "Comment déployer l'extension {product} de manière centralisée avec un outil MDM. Les utilisateurs n'ont rien à configurer — tout est géré de façon centralisée.",
   step1: {
     title: "Étape 1 – Générer le paquet de l'extension",
     lead: "Dans le dashboard, sous **Créer l'extension** :",
@@ -35,7 +35,7 @@ const fr: MdmDoc = {
     optionBSteps: [
       "Décompresser le paquet et l'empaqueter en CRX : `chrome://extensions` → Mode développeur → Empaqueter l'extension. Conservez le fichier .pem généré — il détermine l'ID de l'extension.",
       'Déposer le fichier .crx et un manifeste de mise à jour (`updates.xml`) sur un serveur web HTTPS interne',
-      "Forcer l'installation avec `EXTENSION_ID;https://intranet.example.com/pastegate/updates.xml` (option A, `update_url`, ou ExtensionInstallForcelist)",
+      "Forcer l'installation avec `EXTENSION_ID;https://intranet.example.com/antipastar/updates.xml` (option A, `update_url`, ou ExtensionInstallForcelist)",
       "Affecter le profil aux groupes d'appareils cibles",
     ],
   },

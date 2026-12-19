@@ -9,6 +9,7 @@ from app.models.models import (
     EventAction,
     EventFinding,
     PasteEvent,
+    RoleAssignment,
     Severity,
     UserRole,
     ViewerDeviceAssignment,
@@ -42,9 +43,11 @@ def test_stale_devices_deleted_with_all_data(db, make_user):
     stale = _device(db, 'b', 31)
     viewer = make_user(UserRole.viewer)
     db.add(ViewerDeviceAssignment(user_id=viewer.id, device_id=stale.id))
+    for device in (fresh, stale):
+        db.add(RoleAssignment(user_id=viewer.id, role=UserRole.viewer, scope_type='device', scope_id=device.id))
     db.commit()
 
-    result = retention.run_cleanup(db)
+    result = retention.run_cleanup()
     assert result['devices'] == 1
 
     db.expire_all()
@@ -52,16 +55,19 @@ def test_stale_devices_deleted_with_all_data(db, make_user):
     assert count(db, PasteEvent) == 1
     assert count(db, EventFinding) == 1
     assert count(db, ViewerDeviceAssignment) == 0
+    # No grant on a deleted device stays behind (role_assignments.scope_id has no foreign key)
+    assert db.scalars(select(RoleAssignment.scope_id)).all() == [fresh.id]
 
 
 def test_old_events_with_findings_are_deleted(db):
     # Device active, but one event outside the event retention (90 days)
     _device(db, 'a', 1, event_days_ago=91)
-    result = retention.run_cleanup(db)
+    result = retention.run_cleanup()
     assert result == {
         'revoked_tokens': 0,
         'events': 1,
         'devices': 0,
+        'org_keys': 0,
         'siem_outbox': {'delivered': 0, 'dead': 0, 'expired': 0, 'dropped': 0},
     }
     assert count(db, EventFinding) == 0
@@ -70,7 +76,7 @@ def test_old_events_with_findings_are_deleted(db):
 def test_device_cleanup_can_be_disabled(db, monkeypatch):
     _device(db, 'b', 400, event_days_ago=1)
     monkeypatch.setattr(get_settings(), 'device_retention_days', 0)
-    assert retention.run_cleanup(db)['devices'] == 0
+    assert retention.run_cleanup()['devices'] == 0
     assert count(db, Device) == 1
 
 

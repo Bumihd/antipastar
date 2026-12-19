@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pastegate – install.sh
+# Antipastar – install.sh
 # Distro-agnostic installer (phase 1).
 #
 # Prefers containers (Podman, with Docker as fallback): app + PostgreSQL run as
@@ -15,7 +15,7 @@
 #   sudo bash install.sh --domain ps.example.com --tls letsencrypt --email a@b.de
 #
 # Flags (all optional – missing values are prompted for interactively):
-#   --domain <fqdn>            Public domain (e.g. pastegate.example.com)
+#   --domain <fqdn>            Public domain (e.g. antipastar.example.com)
 #   --ip <addr>               Additional server IP for server_name
 #   --runtime <auto|podman|docker|native>   Runtime (default: auto)
 #   --tls <own|letsencrypt|selfsigned|proxy> Certificate mode
@@ -34,7 +34,13 @@
 #   --update                  Update an existing installation in place: code,
 #                             dependencies, dashboard, DB migrations, permissions,
 #                             systemd unit. Keeps nginx, TLS and the database; .env
-#                             only gains keys that newer versions need.
+#                             only gains keys that newer versions need, and
+#                             DATABASE_URL moves to the login of the application
+#                             (pastegate_app). Dumps the database to
+#                             /var/backups/antipastar-update/pre-update_*.sql.gz
+#                             first (the newest 3 are kept). An installation of
+#                             the former name Pastegate (/opt/pastegate) is moved
+#                             to the new names; symlinks stay at the old paths.
 #   --yes                     No prompts (non-interactive; use defaults)
 #   -h | --help               Show this help
 
@@ -51,9 +57,24 @@ header()  { echo -e "\n${BOLD}── $* ${RESET}"; }
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0; }
 
-INSTALL_DIR=/opt/pastegate
-STATE_DIR=/var/lib/pastegate   # SETUP_TOKEN; native: systemd StateDirectory of the service
-SIEM_LOG_DIR=/var/log/pastegate  # SIEM 'file' destination; native: systemd LogsDirectory
+# ── Names ─────────────────────────────────────────────────────────
+# The product name in technical form. Until 0.2 the product was called Pastegate:
+# installations made then use LEGACY_SLUG in paths, the systemd unit, the service
+# user and the container project. --update moves them to the new names
+# (migrate_legacy_layout) and leaves a symlink at every old path.
+# Kept on purpose on every installation: the database 'pastegate' and its roles
+# (pastegate, pastegate_app, pastegate_owner). Renaming a role clears an MD5
+# password, dumps name the roles, and a rollback to 0.2 needs the old names.
+PRODUCT=Antipastar
+SLUG=antipastar
+LEGACY_SLUG=pastegate
+INSTALL_DIR=/opt/$SLUG
+STATE_DIR=/var/lib/$SLUG       # SETUP_TOKEN; native: systemd StateDirectory of the service
+SIEM_LOG_DIR=/var/log/$SLUG    # SIEM 'file' destination; native: systemd LogsDirectory
+SERVICE=$SLUG                  # native: systemd unit, service user and its group
+CONF_DIR=/etc/$SLUG            # migration.env, TLS files of a self-signed certificate
+NIGHTLY_BACKUP_DIR=/var/backups/$SLUG   # native: daily dumps (owned by postgres)
+COMPOSE_PROJECT=$SLUG          # container: compose project (-p), kept by upgraded installations
 CONTAINER_UID=10001            # app user in the container image (APP_UID in write_dockerfile)
 PY_MIN=3.11                    # oldest Python for the native runtime (the container uses 3.13)
 PY_MANAGED=3.13.18             # exact Python provided with uv when no system Python is new enough
@@ -69,6 +90,34 @@ UV_SHA256_AARCH64_MUSL=eab6756903bfbaf27015064efa62cf673666824af90cae099f5ba3090
 NODE_MIN=22.12                 # oldest Node.js for the dashboard build (source checkouts only)
 NODE_INSTALL=26                # Node.js major installed natively when none or an older one is found
 CONTAINER_SUBNET=""            # compose network of the app (--container-subnet, see write_compose)
+# Dumps taken by --update. Not the nightly backup directory NIGHTLY_BACKUP_DIR:
+# that one belongs to postgres. Only root may write here (root:root 700).
+UPDATE_BACKUP_DIR=/var/backups/$SLUG-update
+UPDATE_BACKUP_UID=0            # required owner of UPDATE_BACKUP_DIR
+PRE_UPDATE_KEEP=3              # --update keeps the newest 3 pre-update dumps
+PRE_UPDATE_MARGIN_MB=256       # free space needed for the dump: database size + this margin
+PRE_UPDATE_DUMP=""             # the dump of this --update, once it is complete
+PRE_UPDATE_TMP=""              # the dump while it is written (removed on exit)
+PRE_UPDATE_DUMP_LEGACY=""      # PRE_UPDATE_DUMP under the old name (undo_legacy_layout)
+SERVICE_STOPPED_BY_UPDATE=no   # native: the service stopped by this --update
+APP_STOPPED_BY_UPDATE=no       # container: the app container stopped by this --update
+MIGRATION_STARTED=no           # native: the migration has started (no automatic restart)
+CODE_REPLACED=no               # the new code is in place (no automatic restart)
+DB_CONTAINER=""                # container: name of the running db container
+# The application logs in as its own role: no owner of any table, no superuser,
+# NOBYPASSRLS (row-level security applies to it). Migrations log in as the owner of
+# the tables: natively 'pastegate', in the container 'pastegate_owner' (the
+# container's POSTGRES_USER 'pastegate' is the bootstrap superuser and stays the
+# database admin only). Passwords are generated, never printed.
+APP_DB_USER=pastegate_app
+APP_DB_PASS=""
+CONTAINER_OWNER_USER=pastegate_owner
+# The owner login (MIGRATION_DATABASE_URL) lives only in this root-only file, never
+# in backend/.env: the service user and the app container cannot read it. install.sh
+# passes it to the migration on stdin. Directory root-owned and not writable for
+# others, file root 600 (MIGRATION_ENV_UID: required owner).
+MIGRATION_ENV_DIR=$CONF_DIR
+MIGRATION_ENV_UID=0
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # ── Defaults / Flags ──────────────────────────────────────────────
@@ -96,6 +145,68 @@ while [[ $# -gt 0 ]]; do
         *) error "Unknown argument: $1 (see --help)";;
     esac
 done
+
+# ── Installation of the former name ───────────────────────────────
+# The paths of an installation made before the rename. Each one that exists is
+# moved to the new name by migrate_legacy_layout, with a symlink left behind.
+LEGACY_LAYOUT=no      # yes: --update of an installation with the old names
+LAYOUT_MIGRATING=no   # yes while migrate_legacy_layout runs (undone on a failure)
+LAYOUT_UNDO=()        # undo steps of migrate_legacy_layout, newest last
+LAYOUT_SAVE=""        # copies of replaced files (unit, cron, logrotate) for the undo
+legacy_dir_pairs() {  # "old new" per line
+    printf '%s\n' \
+        "/opt/$LEGACY_SLUG /opt/$SLUG" \
+        "/etc/$LEGACY_SLUG /etc/$SLUG" \
+        "/var/lib/$LEGACY_SLUG /var/lib/$SLUG" \
+        "/var/log/$LEGACY_SLUG /var/log/$SLUG" \
+        "/var/backups/$LEGACY_SLUG /var/backups/$SLUG" \
+        "/var/backups/$LEGACY_SLUG-update /var/backups/$SLUG-update"
+}
+# An installation with the old names: a real directory (no symlink) with a .env
+legacy_layout_present() {
+    [[ -d "/opt/$LEGACY_SLUG" && ! -L "/opt/$LEGACY_SLUG" && -f "/opt/$LEGACY_SLUG/backend/.env" ]]
+}
+# The old names, used by --update until the backup is taken
+use_legacy_names() {
+    INSTALL_DIR=/opt/$LEGACY_SLUG; STATE_DIR=/var/lib/$LEGACY_SLUG; SIEM_LOG_DIR=/var/log/$LEGACY_SLUG
+    SERVICE=$LEGACY_SLUG; CONF_DIR=/etc/$LEGACY_SLUG; MIGRATION_ENV_DIR=$CONF_DIR
+    NIGHTLY_BACKUP_DIR=/var/backups/$LEGACY_SLUG; UPDATE_BACKUP_DIR=/var/backups/$LEGACY_SLUG-update
+}
+use_new_names() {
+    INSTALL_DIR=/opt/$SLUG; STATE_DIR=/var/lib/$SLUG; SIEM_LOG_DIR=/var/log/$SLUG
+    SERVICE=$SLUG; CONF_DIR=/etc/$SLUG; MIGRATION_ENV_DIR=$CONF_DIR
+    NIGHTLY_BACKUP_DIR=/var/backups/$SLUG; UPDATE_BACKUP_DIR=/var/backups/$SLUG-update
+}
+# Checks before anything is changed: none of the new names is taken
+legacy_preflight() {
+    local old new
+    while read -r old new; do
+        [[ -e "$new" || -L "$new" ]] && error "$old (installation of the former name) and $new both exist – remove the one that is not in use, then run the update again. Nothing was changed."
+    done < <(legacy_dir_pairs)
+    if id "$LEGACY_SLUG" &>/dev/null && { id "$SLUG" &>/dev/null || getent group "$SLUG" &>/dev/null; }; then
+        error "The user or group '$SLUG' exists already; the service user '$LEGACY_SLUG' cannot be renamed to it. Nothing was changed."
+    fi
+    [[ -e "/etc/systemd/system/$SLUG.service" ]] \
+        && error "/etc/systemd/system/$SLUG.service exists already. Nothing was changed."
+    return 0
+}
+if legacy_layout_present; then
+    [[ "$UPDATE" == yes ]] \
+        || error "An installation of the former name ($LEGACY_SLUG) is in /opt/$LEGACY_SLUG. Run install.sh --update: it moves it to /opt/$SLUG."
+    legacy_preflight
+    LEGACY_LAYOUT=yes
+    use_legacy_names
+fi
+
+# Compose project of an existing container installation: written into compose.yml
+# since 0.3; before that compose took the directory name. The project names the
+# containers and the database volume (<project>_<project>_db), so an installation
+# keeps its project for good: renaming it would mean copying the database.
+if [[ -f "$INSTALL_DIR/compose.yml" ]]; then
+    COMPOSE_PROJECT="$(sed -n 's/^# compose-project: *\([a-z0-9_-]*\)$/\1/p' "$INSTALL_DIR/compose.yml" | head -1)"
+    COMPOSE_PROJECT="${COMPOSE_PROJECT:-$(basename "$INSTALL_DIR")}"
+fi
+DB_VOLUME="${COMPOSE_PROJECT}_${COMPOSE_PROJECT}_db"   # compose volume of the database
 
 # Container network: --container-subnet, else the subnet of an existing
 # compose.yml (--update), else the default. The gateway (first address) is
@@ -141,8 +252,12 @@ detect_runtime() {
 
 # Compose output without secret values. podman-compose prints the podman commands it
 # runs, including '-e POSTGRES_PASSWORD=...'; the name stays, the value is hidden.
+# Also hidden: the password in a connection URL (scheme://user:***@host) and in
+# SQL (PASSWORD '***', e.g. in a psql error that quotes the statement).
 hide_secrets() {
-    sed -E "s/([A-Za-z0-9_]*(PASSWORD|SECRET|SALT|TOKEN|_KEY)[A-Za-z0-9_]*=)[^ ,'\"]+/\1***/g"
+    sed -E -e "s/([A-Za-z0-9_]*(PASSWORD|SECRET|SALT|TOKEN|_KEY|_KEK)[A-Za-z0-9_]*=)[^ ,'\"]+/\1***/g" \
+        -e "s#(://[^:/@[:space:]]+:)[^@[:space:]]+@#\1***@#g" \
+        -e "s/(PASSWORD[[:space:]]+')([^']|'')*'?/\1***'/Ig"
 }
 
 compose_cmd() {  # echo the matching compose command for the selected runtime
@@ -162,7 +277,7 @@ compose_cmd() {  # echo the matching compose command for the selected runtime
 # exit 1 if no runtime or both have it.
 installed_runtime() {
     local vol found=()
-    vol="$(basename "$INSTALL_DIR")_pastegate_db"
+    vol="$DB_VOLUME"
     command -v docker &>/dev/null && docker volume inspect "$vol" &>/dev/null && found+=(docker)
     command -v podman &>/dev/null && podman volume inspect "$vol" &>/dev/null && found+=(podman)
     [[ ${#found[@]} -eq 1 ]] || return 1
@@ -186,12 +301,12 @@ update_runtime() {
     fi
     case "$RUNTIME" in
         docker|podman) echo "$RUNTIME";;
-        *) error "Cannot tell whether this installation runs with Docker or Podman (database volume $(basename "$INSTALL_DIR")_pastegate_db found in neither or in both). Run --update with --runtime docker or --runtime podman." >&2;;
+        *) error "Cannot tell whether this installation runs with Docker or Podman (database volume $DB_VOLUME found in neither or in both). Run --update with --runtime docker or --runtime podman." >&2;;
     esac
 }
 
 # ── Input ─────────────────────────────────────────────────────────
-header "Pastegate Setup"
+header "$PRODUCT Setup"
 echo ""
 info "Package manager: ${PKG_MGR}"
 RUNTIME_EFF="$(detect_runtime)"
@@ -215,7 +330,7 @@ else
     [[ -f "$INSTALL_DIR/backend/.env" ]] \
         && error "Existing installation found in $INSTALL_DIR. Use --update (a fresh install would replace SECRET_KEY and HMAC_SALT)."
 
-    ask DOMAIN    "Domain (e.g. pastegate.example.com)"
+    ask DOMAIN    "Domain (e.g. antipastar.example.com)"
     ask SERVER_IP "Additional server IP (optional, press Enter to skip)" " "
     SERVER_IP="${SERVER_IP// /}"
     [[ -z "$DOMAIN" ]] && error "Domain must not be empty."
@@ -282,7 +397,7 @@ configure_nginx() {
     command -v nginx &>/dev/null || install_pkgs nginx
     mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d
 
-    cat > /etc/nginx/conf.d/pastegate_limit.conf << 'LIMITEOF'
+    cat > "/etc/nginx/conf.d/${SLUG}_limit.conf" << 'LIMITEOF'
 limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=5r/m;
 LIMITEOF
 
@@ -293,9 +408,9 @@ LIMITEOF
             ssl_cert="$CERT_FULLCHAIN"; ssl_key="$CERT_KEY"
             ;;
         selfsigned)
-            mkdir -p /etc/pastegate/tls
-            ssl_cert=/etc/pastegate/tls/fullchain.pem
-            ssl_key=/etc/pastegate/tls/privkey.pem
+            mkdir -p "$CONF_DIR/tls"
+            ssl_cert=$CONF_DIR/tls/fullchain.pem
+            ssl_key=$CONF_DIR/tls/privkey.pem
             if [[ ! -f "$ssl_cert" ]]; then
                 openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
                     -keyout "$ssl_key" -out "$ssl_cert" \
@@ -313,7 +428,7 @@ LIMITEOF
     esac
 
     # Pass through the upstream proto; without an upstream proxy our own scheme applies
-    cat > /etc/nginx/conf.d/pastegate_proto.conf << 'PROTOEOF'
+    cat > "/etc/nginx/conf.d/${SLUG}_proto.conf" << 'PROTOEOF'
 map $http_x_forwarded_proto $pg_fwd_proto {
     default $scheme;
     "~.+"   $http_x_forwarded_proto;
@@ -333,7 +448,7 @@ PROTOEOF
     fi
 
     if [[ "$TLS_MODE" == "proxy" ]]; then
-        cat > /etc/nginx/sites-available/pastegate << NGINXEOF
+        cat > "/etc/nginx/sites-available/$SLUG" << NGINXEOF
 # TLS terminates at the upstream proxy. No redirect to https: the proxy talks to
 # this box over HTTP, so a redirect would point to the internal address.
 server {
@@ -366,7 +481,7 @@ ${real_ip}
 }
 NGINXEOF
     elif [[ -n "$ssl_cert" ]]; then
-        cat > /etc/nginx/sites-available/pastegate << NGINXEOF
+        cat > "/etc/nginx/sites-available/$SLUG" << NGINXEOF
 server {
     listen 80;
     server_name ${DOMAIN} ${SERVER_IP};
@@ -406,7 +521,7 @@ server {
 NGINXEOF
     else
         # Let's Encrypt: HTTP-only site, certbot adds TLS + redirect itself.
-        cat > /etc/nginx/sites-available/pastegate << NGINXEOF
+        cat > "/etc/nginx/sites-available/$SLUG" << NGINXEOF
 server {
     listen 80;
     server_name ${DOMAIN} ${SERVER_IP};
@@ -434,11 +549,11 @@ server {
 NGINXEOF
     fi
 
-    ln -sf /etc/nginx/sites-available/pastegate /etc/nginx/sites-enabled/pastegate
+    ln -sf "/etc/nginx/sites-available/$SLUG" "/etc/nginx/sites-enabled/$SLUG"
     rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
     # On distros without sites-enabled (RHEL/SUSE), include via conf.d
     if ! grep -rq 'sites-enabled' /etc/nginx/nginx.conf 2>/dev/null; then
-        ln -sf /etc/nginx/sites-available/pastegate /etc/nginx/conf.d/pastegate.conf
+        ln -sf "/etc/nginx/sites-available/$SLUG" "/etc/nginx/conf.d/$SLUG.conf"
     fi
 
     nginx -t && { systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || nginx -s reload; }
@@ -515,9 +630,9 @@ FROM docker.io/library/python:3.13-slim
 # Unprivileged app user. The UID must match CONTAINER_UID in install.sh, which
 # owns the bind-mounted token directory on the host.
 ARG APP_UID=10001
-RUN groupadd --system --gid ${APP_UID} pastegate \
-    && useradd --system --uid ${APP_UID} --gid pastegate --no-create-home \
-       --shell /usr/sbin/nologin pastegate
+RUN groupadd --system --gid ${APP_UID} app \
+    && useradd --system --uid ${APP_UID} --gid app --no-create-home \
+       --shell /usr/sbin/nologin app
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 curl \
     && rm -rf /var/lib/apt/lists/*
@@ -535,12 +650,11 @@ DOCKEREOF
     cat << 'DOCKEREOF'
 RUN python -m compileall -q /app
 ENV PYTHONDONTWRITEBYTECODE=1
-USER pastegate
+USER app
 EXPOSE 8000
-# Every start brings the schema to head first (Alembic only, no create_all).
-# An unstamped schema from older container versions is detected and stamped
-# once (app.cli migrate). If the migration fails, uvicorn does not start.
-CMD ["sh", "-c", "python -m app.cli migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"]
+# Only the server: migrations run before the start in a one-off container with
+# the owner login (install.sh, container_db_steps). The app login cannot migrate.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 DOCKEREOF
     } > "$INSTALL_DIR/Dockerfile"
     if [[ "$prebuilt" == 1 ]]; then
@@ -557,7 +671,10 @@ install_container() {
     install_app_files
 
     # .env for the app container: uvicorn trusts X-Forwarded-For only from the
-    # host nginx, which reaches the container from the gateway of the compose network
+    # host nginx, which reaches the container from the gateway of the compose network.
+    # It holds the app login only; the superuser password stays in compose.yml, the
+    # owner login in $MIGRATION_ENV_DIR/migration.env.
+    APP_DB_PASS="$(new_db_password)"
     FWD_ALLOW_IPS="$CONTAINER_GATEWAY" write_env "db" "5432"
 
     # Host directory for the SETUP_TOKEN, bind-mounted read-write so the app can
@@ -577,8 +694,17 @@ install_container() {
         [[ -z "$COMPOSE" ]] && error "compose not available – please install podman-compose or docker compose."
     fi
 
-    info "Building images and starting containers ($COMPOSE)…"
-    ( cd "$INSTALL_DIR" && $COMPOSE -f compose.yml up -d --build ) 2>&1 | hide_secrets
+    info "Building images ($COMPOSE)…"
+    ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml build ) 2>&1 | hide_secrets
+    # Database first: owner, app login and the schema before the app starts
+    start_db_container ""
+    ensure_container_owner
+    header "Database login of the application"
+    create_app_db_role "$APP_DB_PASS" "$CONTAINER_OWNER_USER"
+    success "Database role $APP_DB_USER ready"
+    container_db_steps
+    info "Starting containers ($COMPOSE)…"
+    ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml up -d ) 2>&1 | hide_secrets
     success "Containers running"
 
     configure_nginx "127.0.0.1:8000"
@@ -590,6 +716,8 @@ install_container() {
 write_compose() {
     install -m 600 /dev/null "$INSTALL_DIR/compose.yml"   # contains the DB password
     cat > "$INSTALL_DIR/compose.yml" << COMPOSEEOF
+# compose-project: ${COMPOSE_PROJECT}
+# Written by install.sh. Use: cd ${INSTALL_DIR} && <compose> -p ${COMPOSE_PROJECT} -f compose.yml ...
 services:
   db:
     image: docker.io/library/postgres:16-alpine
@@ -598,8 +726,8 @@ services:
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_DB: pastegate
     volumes:
-      - pastegate_db:/var/lib/postgresql/data
-    networks: [pastegate]
+      - ${COMPOSE_PROJECT}_db:/var/lib/postgresql/data
+    networks: [${COMPOSE_PROJECT}]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pastegate"]
       interval: 5s
@@ -617,18 +745,18 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - ${STATE_DIR}:/var/lib/pastegate:Z
-      - ${SIEM_LOG_DIR}:/var/log/pastegate:Z
-    networks: [pastegate]
+      - ${STATE_DIR}:/var/lib/${SLUG}:Z
+      - ${SIEM_LOG_DIR}:/var/log/${SLUG}:Z
+    networks: [${COMPOSE_PROJECT}]
     restart: unless-stopped
 networks:
-  pastegate:
+  ${COMPOSE_PROJECT}:
     ipam:
       config:
         - subnet: ${CONTAINER_SUBNET}
           gateway: ${CONTAINER_GATEWAY}
 volumes:
-  pastegate_db:
+  ${COMPOSE_PROJECT}_db:
 COMPOSEEOF
 }
 
@@ -646,7 +774,10 @@ prepare_container_state_dir() {
 }
 
 # Update of a container installation: the DB password (from the existing
-# compose.yml) and .env stay; compose.yml itself is regenerated.
+# compose.yml) and .env stay, except that DATABASE_URL moves to the app login;
+# compose.yml itself is regenerated.
+# Order: dump → owner role, database and object owners → app login (role, .env)
+# → build → migrate → check-db → start.
 update_container() {
     header "Container update (${RUNTIME_EFF})"
     local COMPOSE; COMPOSE="$(compose_cmd)"
@@ -655,6 +786,30 @@ update_container() {
     DB_PASS="$(sed -n 's/^ *POSTGRES_PASSWORD: *//p' "$INSTALL_DIR/compose.yml" | head -1)"
     [[ -n "$DB_PASS" ]] || error "POSTGRES_PASSWORD not found in $INSTALL_DIR/compose.yml."
 
+    # Backup before anything is replaced, with the existing compose.yml. The app is
+    # stopped first so that the dump has its last writes; migrations run only
+    # after the dump.
+    prepare_update_backup_dir
+    start_db_container
+    check_backup_space
+    info "Stopping the app container for the backup…"
+    APP_STOPPED_BY_UPDATE=yes   # until files are replaced, a failure starts it again
+    ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml stop app ) 2>&1 | hide_secrets \
+        || error "Could not stop the app container – nothing was changed."
+    if ! pre_update_dump; then
+        APP_STOPPED_BY_UPDATE=no   # started again here, not by on_update_exit
+        if ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml start app ) 2>&1 | hide_secrets; then
+            error "The backup before the update failed – the update was not started, the app container runs again."
+        fi
+        warn "The app container did not start again – start it with: cd \"$INSTALL_DIR\" && $COMPOSE -p $COMPOSE_PROJECT -f compose.yml start app"
+        error "The backup before the update failed – the update was not started."
+    fi
+
+    # Installation of the former name: new paths (undone on a failure)
+    migrate_legacy_layout
+
+    # From here on the old files are gone: a failure leaves the app stopped
+    CODE_REPLACED=yes
     install_app_files
     prepare_container_state_dir
     # Older versions trusted X-Forwarded-For from everyone ('*')
@@ -663,14 +818,63 @@ update_container() {
     write_dockerfile
     apply_permissions
     ensure_env_secret INTEGRATIONS_KEY
+    ensure_env_secret DATA_KEK   # before the migration: app.cli migrate needs it
+    # The db container still runs from the backup: roles, owners and .env before the rebuild
+    ensure_container_owner
+    ensure_app_db_login container
     write_compose
 
     info "Rebuilding images and restarting containers ($COMPOSE)…"
+    info "The app stays down until the new image is built and started (stopped for the backup)."
     # 'down' (containers + network, never volumes) before 'up': otherwise compose may
     # keep a network with an old subnet, and FORWARDED_ALLOW_IPS would not match it.
-    ( cd "$INSTALL_DIR" && $COMPOSE -f compose.yml build \
-        && $COMPOSE -f compose.yml down && $COMPOSE -f compose.yml up -d ) 2>&1 | hide_secrets
+    ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml build \
+        && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml down ) 2>&1 | hide_secrets
+    DB_CONTAINER=""   # removed by 'down'
+    start_db_container " – the app container stays stopped."
+    container_db_steps
+    ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml up -d ) 2>&1 | hide_secrets
     success "Containers running"
+}
+
+# compose_app_step <shell command> [<stdin line>]: runs the command in a one-off
+# app container (no dependencies, no published ports, no terminal) before the app
+# starts, with backend/.env (the app login only). A secret the command needs goes
+# in as one line on stdin (printf is a shell builtin): never on a command line,
+# where the host process list would show it. Neither '-e NAME=value' nor
+# '-e NAME' works for that: podman-compose 1.0.3, 1.0.6 and 1.6 put every
+# environment value on the podman command line, and they reject '-e NAME'
+# without a value. All of them and docker compose keep stdin open for 'run'
+# (podman run -i). Output goes through hide_secrets. The exit code is printed by
+# the command itself and read from the output: podman-compose 1.0.3 (Ubuntu
+# 22.04) does not pass on the exit code of 'run'. The marker line carries the
+# code; the echoed command line only has the unexpanded '$?'.
+compose_app_step() {
+    local cmd="$1" input="${2-}" out
+    out="$( cd "$INSTALL_DIR" && if [[ -n "$input" ]]; then printf '%s\n' "$input"; fi \
+        | $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml run --rm --no-deps -T app \
+            sh -c "$cmd"'; echo "antipastar-step-exit=$?"' 2>&1 )" || true
+    printf '%s\n' "$out" | grep -v '^antipastar-step-exit=' | hide_secrets || true
+    printf '%s\n' "$out" | grep -qx 'antipastar-step-exit=0'
+}
+
+# Container: migrations, then the check of the app login and the schema, each in
+# a one-off container before the app starts (the image CMD does not migrate).
+# Only the migration container gets the owner login (pastegate_owner, from
+# $MIGRATION_ENV_DIR/migration.env) on stdin, kept in memory by app.cli migrate;
+# check-db runs with the app login alone, like the app.
+container_db_steps() {
+    local url
+    header "Database migrations"
+    url="$(read_migration_url)" || error "Cannot read the owner login – the app container stays stopped."
+    [[ -n "$url" ]] || error "No owner login in $MIGRATION_ENV_DIR/migration.env – the app container stays stopped."
+    compose_app_step 'python -m app.cli migrate --url-stdin' \
+        "$url" \
+        || error "Database migration failed – the app container stays stopped. Check the output above."
+    success "Schema up to date"
+    compose_app_step "python -m app.cli check-db" \
+        || error "Database check failed – the app container stays stopped. Check the output above."
+    success "Database login and schema checked"
 }
 
 # Python of the native runtime: the backend needs PY_MIN or newer.
@@ -850,14 +1054,19 @@ install_native() {
       END \$\$;" 2>/dev/null
     sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='pastegate'" 2>/dev/null | grep -q 1 \
         || sudo -u postgres psql -c "CREATE DATABASE pastegate OWNER pastegate;" 2>/dev/null
-    success "PostgreSQL configured"
+    # The application's own login (DATABASE_URL); the owner only migrates, with
+    # its login in the root-only migration.env
+    APP_DB_PASS="$(new_db_password)"
+    create_app_db_role "$APP_DB_PASS" pastegate
+    write_migration_env "postgresql://pastegate:$(url_encode "$DB_PASS")@localhost:5432/pastegate"
+    success "PostgreSQL configured (owner pastegate, application login $APP_DB_USER)"
 
     # System user with its own dedicated group (.env is group-readable for it,
     # so the group must not be shared with anyone else)
-    getent group pastegate &>/dev/null || groupadd --system pastegate
-    if ! id pastegate &>/dev/null; then
-        useradd --system -g pastegate --no-create-home --shell /usr/sbin/nologin pastegate 2>/dev/null \
-            || useradd --system -g pastegate --shell /sbin/nologin pastegate 2>/dev/null || true
+    getent group "$SERVICE" &>/dev/null || groupadd --system "$SERVICE"
+    if ! id "$SERVICE" &>/dev/null; then
+        useradd --system -g "$SERVICE" --no-create-home --shell /usr/sbin/nologin "$SERVICE" 2>/dev/null \
+            || useradd --system -g "$SERVICE" --shell /sbin/nologin "$SERVICE" 2>/dev/null || true
     fi
 
     install_app_files
@@ -872,19 +1081,22 @@ install_native() {
     build_dashboard
 
     write_env "localhost" "5432"
-    apply_permissions   # .env root:pastegate 640, so the service user can read it
+    apply_permissions   # .env root:<service group> 640, so the service user can read it
 
     header "Database schema"
     # Alembic is the only source of the schema: on the empty database 0001
-    # creates the baseline, the later migrations bring it to head.
-    run_alembic upgrade head
+    # creates the baseline, the later migrations bring it to head. Same command
+    # as --update; it logs in as the owner (MIGRATION_DATABASE_URL on stdin).
+    run_app_migrate || error "Database migration failed – check the output above."
     success "Schema created (alembic head)"
+    run_check_db || error "Database check failed – check the output above."
+    success "Database login and schema checked"
 
     compile_python
     apply_permissions
     write_service_unit
     write_logrotate
-    systemctl enable pastegate
+    systemctl enable "$SERVICE"
     restart_service
 
     configure_nginx "127.0.0.1:8000"
@@ -892,16 +1104,20 @@ install_native() {
 }
 
 # Update of a native installation: no packages, no nginx; existing secrets stay.
+# Order: dump → app login (role, .env) → migrate → check-db → start.
 update_native() {
     header "Native update"
-    systemctl cat pastegate &>/dev/null || error "pastegate.service not found – not a native installation?"
+    systemctl cat "$SERVICE" &>/dev/null || error "$SERVICE.service not found – not a native installation?"
+    # Room for the pre-update dump, before anything is changed
+    prepare_update_backup_dir
+    check_backup_space
 
     # Prepare Python before anything is stopped or replaced. A venv of a Python
     # older than PY_MIN (e.g. Ubuntu 22.04: 3.10) is rebuilt with the system Python
     # if that is new enough, otherwise with Python PY_MANAGED from uv.
     local rebuild_venv=0
     if ! python_ok "$INSTALL_DIR/venv/bin/python3"; then
-        info "The Python environment uses Python $(python_version "$INSTALL_DIR/venv/bin/python3"), Pastegate needs ${PY_MIN} or newer"
+        info "The Python environment uses Python $(python_version "$INSTALL_DIR/venv/bin/python3"), $PRODUCT needs ${PY_MIN} or newer"
         provide_python
         rebuild_venv=1
     fi
@@ -911,12 +1127,30 @@ update_native() {
 
     # Nothing running as the service user may touch the tree while it is replaced
     # (before 0.1.1 the service owned backend/). The service is down until the end.
-    systemctl stop pastegate
-    if command -v pkill &>/dev/null; then pkill -KILL -u pastegate || true; fi
+    SERVICE_STOPPED_BY_UPDATE=yes   # until the code is replaced, a failure starts it again
+    systemctl stop "$SERVICE"
+    if command -v pkill &>/dev/null; then pkill -KILL -u "$SERVICE" || true; fi
 
+    # Dump with the service stopped (no more writes), before any file is replaced
+    if ! pre_update_dump; then
+        SERVICE_STOPPED_BY_UPDATE=no   # started again here, not by on_update_exit
+        systemctl start "$SERVICE" \
+            && error "The backup before the update failed – the update was not started, $SERVICE.service runs again."
+        error "The backup before the update failed – the update was not started. $SERVICE.service did not start again – check: journalctl -u $SERVICE -n 50"
+    fi
+
+    # Installation of the former name: new paths, user and unit (undone on a failure)
+    migrate_legacy_layout
+
+    # From here on the old code is gone: a failure leaves the service stopped
+    # (new code must never run against the old schema)
+    CODE_REPLACED=yes
     install_app_files
     apply_permissions   # before any installed code runs
     ensure_env_secret INTEGRATIONS_KEY
+    ensure_env_secret DATA_KEK   # before the migration: app.cli migrate needs it
+    # The app gets its own login; the owner login moves to migration.env
+    ensure_app_db_login native
 
     if [[ "$rebuild_venv" == 1 ]]; then
         info "Rebuilding the Python environment with Python $(python_version "$VENV_PYTHON")…"
@@ -931,29 +1165,68 @@ update_native() {
     build_dashboard
 
     header "Database migrations"
-    local current
-    current="$(run_alembic current 2>/dev/null | awk '{print $1}' | tail -1)"
-    [[ -z "$current" ]] && error "No Alembic revision recorded – migrate manually ('alembic stamp <rev>', then 'alembic upgrade head')."
-    info "Current revision: $current"
-    run_alembic upgrade head
+    # Same command as the container start: Alembic to head (an unstamped schema
+    # is stamped first) plus any later non-Alembic steps
+    MIGRATION_STARTED=yes
+    run_app_migrate \
+        || error "Database migration failed – $SERVICE.service stays stopped. Check the output above."
     success "Schema up to date"
+    # The app refuses to start with a wrong login or an old schema: say why here
+    run_check_db \
+        || error "Database check failed – $SERVICE.service stays stopped. Check the output above."
+    success "Database login and schema checked"
 
     compile_python
     apply_permissions
     write_service_unit
     write_logrotate
+    if [[ "$LEGACY_LAYOUT" == yes ]]; then
+        systemctl enable --quiet "$SERVICE"   # also creates the alias of the old unit name
+        setup_native_backup                   # the cron of the old name was moved away
+    fi
     restart_service
 }
 
-# Migrations run as the service user, never as root: Alembic imports code from
-# backend/ (alembic.ini: prepend_sys_path = .).
-run_alembic() {
-    local cmd=(env PYTHONDONTWRITEBYTECODE=1 "$INSTALL_DIR/venv/bin/alembic" "$@")
+# python -m app.cli migrate as the service user, as in the container's migration
+# step. The owner login comes from the root-only migration.env and reaches the
+# process on stdin only (printf is a shell builtin): never on a command line, in
+# .env, in the process environment (/proc/<pid>/environ) or in the output.
+run_app_migrate() {
+    local url
+    url="$(read_migration_url)" || return 1
+    [[ -n "$url" ]] || { echo "No owner login (MIGRATION_DATABASE_URL) in $MIGRATION_ENV_DIR/migration.env"; return 1; }
+    printf '%s\n' "$url" | run_as_service_user_stdin "$INSTALL_DIR/venv/bin/python3" -m app.cli migrate --url-stdin \
+        2>&1 | hide_secrets
+}
+
+# python -m app.cli check-db: the app login owns no table, is no superuser, has
+# no BYPASSRLS, the schema is at head and row-level security is forced. Prints
+# one JSON object; exit 0 only when all is right.
+run_check_db() {
+    run_as_service_user "$INSTALL_DIR/venv/bin/python3" -m app.cli check-db 2>&1 | hide_secrets
+}
+
+# run_as_service_user <command...>: runs in $INSTALL_DIR/backend as the service
+# user, without bytecode writes.
+run_as_service_user() {
+    local cmd=(env PYTHONDONTWRITEBYTECODE=1 "$@")
     if command -v runuser &>/dev/null; then
         # Own session, no stdin: the process must not get root's terminal (TIOCSTI)
-        ( cd "$INSTALL_DIR/backend" && setsid -w runuser -u pastegate -- "${cmd[@]}" </dev/null )
+        ( cd "$INSTALL_DIR/backend" && setsid -w runuser -u "$SERVICE" -- "${cmd[@]}" </dev/null )
     else
-        ( cd "$INSTALL_DIR/backend" && su -s /bin/sh pastegate -c "$(printf '%q ' "${cmd[@]}")" </dev/null )
+        ( cd "$INSTALL_DIR/backend" && setsid -w su -s /bin/sh "$SERVICE" -c "$(printf '%q ' "${cmd[@]}")" </dev/null )
+    fi
+}
+
+# run_as_service_user_stdin <command...>: as run_as_service_user, for a command
+# that reads stdin. Stdin must be a pipe, never a terminal (TIOCSTI); own session.
+run_as_service_user_stdin() {
+    [[ -p /dev/stdin ]] || error "run_as_service_user_stdin: stdin is not a pipe"
+    local cmd=(env PYTHONDONTWRITEBYTECODE=1 "$@")
+    if command -v runuser &>/dev/null; then
+        ( cd "$INSTALL_DIR/backend" && setsid -w runuser -u "$SERVICE" -- "${cmd[@]}" )
+    else
+        ( cd "$INSTALL_DIR/backend" && setsid -w su -s /bin/sh "$SERVICE" -c "$(printf '%q ' "${cmd[@]}")" )
     fi
 }
 
@@ -966,22 +1239,22 @@ compile_python() {
 # Permission model: code is owned by root and only readable for everyone else
 # (dirs 755, files 644, executables 755). The service needs no writable path
 # under $INSTALL_DIR – temp files go to PrivateTmp, the setup token to
-# $STATE_DIR. Restricted: .env root:pastegate 640 (the app reads it) and the
+# $STATE_DIR. Restricted: .env root:<service group> 640 (the app reads it) and the
 # container's compose.yml root 600 (DB password).
 # Symlinks are never passed to chmod: chmod would change the file they point to.
 apply_permissions() {
     header "Setting permissions"
     local env="$INSTALL_DIR/backend/.env" compose="$INSTALL_DIR/compose.yml"
     local env_group=root env_mode=600
-    if id pastegate &>/dev/null; then
+    if id "$SERVICE" &>/dev/null; then
         # Group read only for the dedicated group – never for a shared primary group
-        [[ "$(id -gn pastegate)" == "pastegate" ]] \
-            || error "Primary group of user 'pastegate' is '$(id -gn pastegate)', expected 'pastegate' – .env would be readable for that group. Fix with: usermod -g pastegate pastegate"
-        env_group=pastegate; env_mode=640
+        [[ "$(id -gn "$SERVICE")" == "$SERVICE" ]] \
+            || error "Primary group of user '$SERVICE' is '$(id -gn "$SERVICE")', expected '$SERVICE' – .env would be readable for that group. Fix with: usermod -g $SERVICE $SERVICE"
+        env_group=$SERVICE; env_mode=640
     fi                                          # else container: only compose (root) reads .env
     # chown/chmod on a single path follow symlinks: a .env replaced by a link (e.g.
     # by the service user while it still owned backend/) would hand the target to
-    # pastegate. Both secrets must be plain files with exactly one link.
+    # the service user. Both secrets must be plain files with exactly one link.
     local f
     for f in "$env" "$compose"; do
         if [[ -L "$f" ]] || { [[ -e "$f" ]] && { [[ ! -f "$f" ]] || [[ "$(stat -c %h "$f")" != 1 ]]; }; }; then
@@ -998,25 +1271,29 @@ apply_permissions() {
 }
 
 restart_service() {
-    systemctl restart pastegate
+    systemctl restart "$SERVICE"
     sleep 3
-    systemctl is-active --quiet pastegate \
-        && success "pastegate.service is running" \
-        || error "Service did not start – check: journalctl -u pastegate -n 50"
+    systemctl is-active --quiet "$SERVICE" \
+        && success "$SERVICE.service is running" \
+        || error "Service did not start – check: journalctl -u $SERVICE -n 50"
 }
 
+# An installation moved from the former name keeps the old unit name as an
+# alias, so 'systemctl status pastegate' and monitoring checks still work.
 write_service_unit() {
     header "systemd-Service"
-    cat > /etc/systemd/system/pastegate.service << SVCEOF
+    local alias=""
+    [[ -L "/opt/$LEGACY_SLUG" ]] && alias="Alias=$LEGACY_SLUG.service"
+    cat > "/etc/systemd/system/$SERVICE.service" << SVCEOF
 [Unit]
-Description=Pastegate API Server
+Description=$PRODUCT API Server
 After=network.target postgresql.service
 Requires=postgresql.service
 
 [Service]
 Type=simple
-User=pastegate
-Group=pastegate
+User=$SERVICE
+Group=$SERVICE
 WorkingDirectory=${INSTALL_DIR}/backend
 EnvironmentFile=${INSTALL_DIR}/backend/.env
 ExecStart=${INSTALL_DIR}/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2
@@ -1024,16 +1301,17 @@ Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
-StateDirectory=pastegate
+StateDirectory=$SERVICE
 StateDirectoryMode=0700
 # SIEM 'file' destination; root (e.g. the Wazuh agent) reads it
-LogsDirectory=pastegate
+LogsDirectory=$SERVICE
 LogsDirectoryMode=0750
 ProtectSystem=strict
 Environment=PYTHONDONTWRITEBYTECODE=1
 
 [Install]
 WantedBy=multi-user.target
+$alias
 SVCEOF
     systemctl daemon-reload
 }
@@ -1042,10 +1320,10 @@ SVCEOF
 # and created again, the worker notices the new inode and reopens it. 'su':
 # the directory belongs to the service user, not to root.
 write_logrotate() {
-    [[ -d /etc/logrotate.d ]] || { warn "No /etc/logrotate.d – rotate /var/log/pastegate/*.jsonl yourself."; return 0; }
-    cat > /etc/logrotate.d/pastegate << 'LREOF'
-/var/log/pastegate/*.jsonl {
-    su pastegate pastegate
+    [[ -d /etc/logrotate.d ]] || { warn "No /etc/logrotate.d – rotate $SIEM_LOG_DIR/*.jsonl yourself."; return 0; }
+    cat > "/etc/logrotate.d/$SERVICE" << LREOF
+$SIEM_LOG_DIR/*.jsonl {
+    su $SERVICE $SERVICE
     daily
     maxsize 100M
     rotate 14
@@ -1053,11 +1331,11 @@ write_logrotate() {
     notifempty
     compress
     delaycompress
-    create 0640 pastegate pastegate
+    create 0640 $SERVICE $SERVICE
 }
 LREOF
-    chmod 644 /etc/logrotate.d/pastegate
-    success "logrotate: /etc/logrotate.d/pastegate"
+    chmod 644 "/etc/logrotate.d/$SERVICE"
+    success "logrotate: /etc/logrotate.d/$SERVICE"
 }
 
 # ── Shared helpers ────────────────────────────────────────────────
@@ -1113,21 +1391,30 @@ install_app_files() {
     success "Files ready"
 }
 
-write_env() {  # write_env <db-host> <db-port>
+# write_env <db-host> <db-port>
+# DATABASE_URL is the app login (APP_DB_USER, APP_DB_PASS). The owner login is
+# never in .env (native and container): it is in $MIGRATION_ENV_DIR/migration.env.
+write_env() {
     local db_host="$1" db_port="$2"
-    local secret_key hmac_salt integrations_key
+    local secret_key hmac_salt integrations_key data_kek
+    [[ -n "$APP_DB_PASS" ]] || error "write_env: no password for $APP_DB_USER"
     secret_key="$(openssl rand -hex 32)"
     hmac_salt="$(openssl rand -hex 32)"
     integrations_key="$(openssl rand -hex 32)"
+    data_kek="$(openssl rand -hex 32)"
     # Create the file as 600 first: 'cat >' alone would leave it 644 until the chmod
     install -m 600 /dev/null "$INSTALL_DIR/backend/.env"
     cat > "$INSTALL_DIR/backend/.env" << ENV
-DATABASE_URL=postgresql://pastegate:${DB_PASS}@${db_host}:${db_port}/pastegate
+# Login of the application ($APP_DB_USER): owns no table, row-level security applies
+DATABASE_URL=postgresql://${APP_DB_USER}:$(url_encode "$APP_DB_PASS")@${db_host}:${db_port}/pastegate
 SECRET_KEY=${secret_key}
 HMAC_SALT=${hmac_salt}
 # Encrypts the secrets of SIEM integrations. Keep it with the backups: without it
 # the stored integration secrets have to be entered again.
 INTEGRATIONS_KEY=${integrations_key}
+# Encrypts the data keys of the organisations (device hashes, identities). Keep it
+# with the backups of the database: without it the app does not start.
+DATA_KEK=${data_kek}
 SERVER_URL=${PROTO}://${DOMAIN}
 DEBUG=false
 EVENT_RETENTION_DAYS=90
@@ -1168,27 +1455,791 @@ ensure_env_secret() {  # ensure_env_secret <NAME>
     success "$name added to .env"
 }
 
+# ── Database login of the application ─────────────────────────────
+# A new random password (hex: nothing to quote in SQL, URLs or .env).
+new_db_password() {
+    openssl rand -hex 24
+}
+
+# url_encode <text>: percent-encodes everything but A-Z a-z 0-9 . _ ~ - (for the
+# password in a connection URL).
+url_encode() {
+    local LC_ALL=C s="$1" out="" c i
+    for (( i = 0; i < ${#s}; i++ )); do
+        c="${s:i:1}"
+        if [[ "$c" =~ ^[A-Za-z0-9._~-]$ ]]; then out+="$c"; else printf -v c '%%%02X' "'$c"; out+="$c"; fi
+    done
+    printf '%s' "$out"
+}
+
+# url_decode <text>: reverses the %XX escapes (nothing else is interpreted).
+url_decode() {
+    local s="$1" out="" c
+    while [[ -n "$s" ]]; do
+        if [[ "$s" =~ ^%([0-9A-Fa-f]{2}) ]]; then
+            printf -v c "\\x${BASH_REMATCH[1]}"; out+="$c"; s="${s:3}"
+        else
+            out+="${s:0:1}"; s="${s:1}"
+        fi
+    done
+    printf '%s' "$out"
+}
+
+# parse_db_url <url>: splits scheme://user[:password]@host[:port]/db into
+# DBURL_SCHEME, DBURL_USER, DBURL_PASS (still encoded) and DBURL_REST
+# (host[:port]/db...). Returns 1 if the URL does not look like that.
+parse_db_url() {
+    DBURL_SCHEME=""; DBURL_USER=""; DBURL_PASS=""; DBURL_REST=""
+    [[ "$1" =~ ^([A-Za-z][A-Za-z0-9+.-]*)://([^:@/]+)(:(.*))?@([^@/]+/[^@]+)$ ]] || return 1
+    DBURL_SCHEME="${BASH_REMATCH[1]}"; DBURL_USER="${BASH_REMATCH[2]}"
+    DBURL_PASS="${BASH_REMATCH[4]}"; DBURL_REST="${BASH_REMATCH[5]}"
+}
+
+# app_role_sql <app-role> <password> <owner-role>: SQL that creates the login of
+# the application or resets it (attributes and password), so it is idempotent.
+# Runs as the superuser.
+# - The password is sent in plain text (ALTER ROLE ... PASSWORD): this session
+#   turns off statement logging (also for a failing statement) and, if the
+#   module is loaded, pg_stat_statements' tracking of utility statements.
+# - Only the owner and the app may connect to the database. This also removes
+#   CONNECT from other roles an admin relied on PUBLIC for (monitoring, BI):
+#   they need GRANT CONNECT ON DATABASE pastegate TO <role> (the update says so).
+# - No membership in the owner role: the app must have no way to SET ROLE to it.
+# - Nobody but the owner may create objects in schema public (PostgreSQL 14 and
+#   older grant CREATE to PUBLIC; check-db fails on an app login that can create
+#   objects). There public belongs to postgres and the owner had CREATE only
+#   through PUBLIC: it gets USAGE and CREATE itself first. The schema owner is
+#   not changed.
+# Literals and names are quoted for SQL; standard_conforming_strings is on
+# (default since 9.1), so a backslash in the password is an ordinary character.
+# psql runs \gexec.
+app_role_sql() {
+    local q="'" qq="''" d='"' dd='""'
+    local role_lit="'${1//$q/$qq}'" role_id="\"${1//$d/$dd}\"" pw_lit="'${2//$q/$qq}'" owner_id="\"${3//$d/$dd}\""
+    cat << SQL
+SET client_min_messages = error;
+SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
+SELECT 'SET pg_stat_statements.track_utility = off'
+ WHERE EXISTS (SELECT FROM pg_settings WHERE name = 'pg_stat_statements.track_utility')
+\gexec
+SELECT 'CREATE ROLE ${role_id//$q/$qq}' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = ${role_lit})
+\gexec
+ALTER ROLE ${role_id} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT PASSWORD ${pw_lit};
+REVOKE ${owner_id} FROM ${role_id};
+REVOKE CONNECT ON DATABASE pastegate FROM PUBLIC;
+GRANT CONNECT ON DATABASE pastegate TO ${owner_id}, ${role_id};
+GRANT USAGE, CREATE ON SCHEMA public TO ${owner_id};
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL
+}
+
+# db_psql_script: SQL from stdin into the database pastegate as the superuser
+# (native: postgres; container: the owner in the db container), stops at the
+# first error. The SQL goes through stdin, so no password is on a command line.
+db_psql_script() {
+    if [[ "$RUNTIME_EFF" == native ]]; then
+        db_cmd psql -X -q -v ON_ERROR_STOP=1 -d pastegate
+    else
+        "$RUNTIME_EFF" exec -i "$DB_CONTAINER" psql -U pastegate -X -q -v ON_ERROR_STOP=1 -d pastegate
+    fi
+}
+
+# create_app_db_role <password> <owner-role>: creates or resets APP_DB_USER.
+create_app_db_role() {
+    app_role_sql "$APP_DB_USER" "$1" "$2" | db_psql_script 2>&1 | hide_secrets \
+        || error "Could not create or update the database role $APP_DB_USER – check the output above."
+}
+
+# --- Owner login: root-only file $MIGRATION_ENV_DIR/migration.env ---------------
+# The directory is created root-owned 755; an existing one must not be a symlink,
+# must belong to root and must not be writable by group or others. The file must
+# be a regular file with one link, owned by root, mode 600. Anything else is
+# refused: the file holds the login of the owner of all tables.
+migration_env_dir() {
+    local d="$MIGRATION_ENV_DIR"
+    if [[ ! -e "$d" && ! -L "$d" ]]; then
+        mkdir -m 755 -- "$d" && chown "$MIGRATION_ENV_UID:0" "$d" || error "Cannot create $d"
+    fi
+    if [[ -L "$d" || ! -d "$d" ]] || [[ "$(stat -c %u "$d")" != "$MIGRATION_ENV_UID" ]] \
+        || (( 8#$(stat -c %a "$d") & 8#022 )); then
+        error "$d must be a directory owned by root and not writable by group or others – refusing to continue. Check the system for tampering."
+    fi
+}
+
+# migration_env_file: checks directory and file; returns 1 when the file is missing.
+migration_env_file() {
+    local f="$MIGRATION_ENV_DIR/migration.env"
+    migration_env_dir
+    [[ -e "$f" || -L "$f" ]] || return 1
+    if [[ -L "$f" || ! -f "$f" ]] || [[ "$(stat -c '%h %u %a' "$f")" != "1 $MIGRATION_ENV_UID 600" ]]; then
+        error "$f must be a regular file owned by root with mode 600 – refusing to continue. Check the system for tampering."
+    fi
+}
+
+# read_migration_url: the owner login (MIGRATION_DATABASE_URL) from the file, the
+# last assignment wins; empty when the file is missing. Use it in $(...) only.
+read_migration_url() {
+    local v
+    migration_env_file || return 0
+    v="$(sed -n 's/^MIGRATION_DATABASE_URL=//p' "$MIGRATION_ENV_DIR/migration.env" | tail -n 1)"
+    # a hand-written file may quote the value, as .env does (env_get)
+    [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]] && v="${BASH_REMATCH[1]}"
+    printf '%s\n' "$v"
+}
+
+# write_migration_env <url>: writes the file atomically (600 temporary file in the
+# same directory, owner and mode set before the rename). Unchanged: not touched.
+write_migration_env() {
+    local url="$1" f="$MIGRATION_ENV_DIR/migration.env" tmp
+    [[ "$url" =~ ^[a-z0-9+]+://[^[:space:]]+$ ]] || error "write_migration_env: invalid URL"
+    migration_env_file || true
+    tmp="$(umask 077 && mktemp "$MIGRATION_ENV_DIR/.migration.env.XXXXXX")" || error "Cannot create a temporary file in $MIGRATION_ENV_DIR"
+    if ! { echo "# Owner of the Antipastar tables: install.sh passes it to the migrations. Never for the app."
+           printf 'MIGRATION_DATABASE_URL=%s\n' "$url"; } > "$tmp"; then
+        rm -f -- "$tmp"; error "Cannot write $f"
+    fi
+    if [[ -f "$f" ]] && cmp -s "$tmp" "$f"; then rm -f -- "$tmp"; return 0; fi
+    chown "$MIGRATION_ENV_UID:0" "$tmp" && chmod 600 "$tmp" && mv -f -- "$tmp" "$f" \
+        || { rm -f -- "$tmp"; error "Cannot replace $f – it was not changed."; }
+}
+
+# owner_role_sql <owner> <password> <admin>: container only. Creates or resets the
+# owner role (no superuser), makes it owner of database pastegate and moves every
+# object in schema public of that database from the bootstrap superuser <admin> to
+# it, in one transaction. Explicit ALTER ... OWNER per object, never REASSIGN OWNED:
+# the bootstrap superuser also owns template0/1, postgres and the system catalogs.
+# Tables first (their indexes, owned sequences and row types follow), then the
+# other sequences, views, functions/procedures/aggregates, types and domains;
+# extension members and dependent types are left to their parents.
+# A database that went through 0016 as the superuser (development states) also
+# gets its policies and default privileges moved to the owner. At the end no
+# object in public may belong to <admin>, otherwise the transaction fails.
+owner_role_sql() {
+    local q="'" qq="''" d='"' dd='""'
+    local role_lit="'${1//$q/$qq}'" role_id="\"${1//$d/$dd}\"" pw_lit="'${2//$q/$qq}'"
+    local admin_lit="'${3//$q/$qq}'" admin_id="\"${3//$d/$dd}\""
+    cat << SQL
+SET client_min_messages = error;
+SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
+SELECT 'SET pg_stat_statements.track_utility = off'
+ WHERE EXISTS (SELECT FROM pg_settings WHERE name = 'pg_stat_statements.track_utility')
+\gexec
+BEGIN;
+SELECT 'CREATE ROLE ${role_id//$q/$qq}' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = ${role_lit})
+\gexec
+ALTER ROLE ${role_id} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD ${pw_lit};
+REVOKE ${admin_id} FROM ${role_id};
+ALTER DATABASE pastegate OWNER TO ${role_id};
+DO \$pastegate_owner\$
+DECLARE
+    adm oid := (SELECT oid FROM pg_roles WHERE rolname = ${admin_lit});
+    own oid := (SELECT oid FROM pg_roles WHERE rolname = ${role_lit});
+    own_name text := ${role_lit};
+    pub oid := 'public'::regnamespace;
+    r record;
+BEGIN
+    IF adm IS NULL OR own IS NULL THEN
+        RAISE EXCEPTION 'database role % or % is missing', ${admin_lit}, own_name;
+    END IF;
+    -- Tables, views, materialized views, foreign tables, free sequences
+    FOR r IN
+        SELECT c.relname, CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                                         WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE'
+                                         ELSE 'TABLE' END AS kind
+          FROM pg_class c
+         WHERE c.relnamespace = pub AND c.relowner = adm AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+           AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_class'::regclass
+                            AND dp.objid = c.oid AND dp.deptype IN ('a', 'i', 'e')
+                            AND (c.relkind = 'S' OR dp.deptype = 'e'))
+         ORDER BY c.relkind = 'S', c.relname
+    LOOP
+        EXECUTE format('ALTER %s public.%I OWNER TO %I', r.kind, r.relname, own_name);
+    END LOOP;
+    -- Functions, procedures, aggregates
+    FOR r IN
+        SELECT p.oid::regprocedure AS sig, CASE p.prokind WHEN 'a' THEN 'AGGREGATE' ELSE 'ROUTINE' END AS kind
+          FROM pg_proc p
+         WHERE p.pronamespace = pub AND p.proowner = adm
+           AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_proc'::regclass
+                            AND dp.objid = p.oid AND dp.deptype = 'e')
+    LOOP
+        EXECUTE format('ALTER %s %s OWNER TO %I', r.kind, r.sig, own_name);
+    END LOOP;
+    -- Types and domains of their own (no row types of tables, no array types)
+    FOR r IN
+        SELECT t.typname, CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END AS kind
+          FROM pg_type t
+         WHERE t.typnamespace = pub AND t.typowner = adm
+           AND t.typtype IN ('b', 'c', 'd', 'e', 'r', 'm')  -- a multirange does not follow its range
+           AND (t.typrelid = 0 OR (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c')
+           AND NOT EXISTS (SELECT FROM pg_type e WHERE e.typarray = t.oid)
+           AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_type'::regclass
+                            AND dp.objid = t.oid AND dp.deptype = 'e')
+    LOOP
+        EXECUTE format('ALTER %s public.%I OWNER TO %I', r.kind, r.typname, own_name);
+    END LOOP;
+    -- Development states (0016 ran as the superuser): policies for the superuser
+    FOR r IN
+        SELECT p.polname, c.relname,
+               (SELECT string_agg(CASE WHEN x.rid = 0 THEN 'PUBLIC' ELSE (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = x.rid) END, ', ')
+                  FROM unnest(array_replace(p.polroles, adm, own)) AS x(rid)) AS roles
+          FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+         WHERE c.relnamespace = pub AND adm = ANY (p.polroles)
+    LOOP
+        EXECUTE format('ALTER POLICY %I ON public.%I TO %s', r.polname, r.relname, r.roles);
+    END LOOP;
+    -- ... and default privileges of the superuser in public
+    IF EXISTS (SELECT FROM pg_default_acl WHERE defaclrole = adm AND defaclnamespace <> pub) THEN
+        RAISE EXCEPTION 'role % has default privileges outside schema public in this database – move them by hand', ${admin_lit};
+    END IF;
+    FOR r IN
+        SELECT CASE d.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES'
+                                    WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' END AS kind,
+               a.privilege_type AS priv, a.is_grantable AS opt,
+               CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = a.grantee) END AS grantee
+          FROM pg_default_acl d, aclexplode(d.defaclacl) a
+         WHERE d.defaclrole = adm AND d.defaclnamespace = pub AND a.grantee NOT IN (adm, own)
+    LOOP
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON %s TO %s%s',
+                       own_name, r.priv, r.kind, r.grantee, CASE WHEN r.opt THEN ' WITH GRANT OPTION' ELSE '' END);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON %s FROM %s',
+                       ${admin_lit}, r.kind, r.grantee);
+    END LOOP;
+    -- Nothing in public may stay with the superuser, except members of an
+    -- extension (they belong to the extension, which is not moved)
+    IF EXISTS (SELECT FROM pg_class c WHERE c.relnamespace = pub AND c.relowner = adm
+                  AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_class'::regclass
+                                     AND dp.objid = c.oid AND dp.deptype = 'e'))
+       OR EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace = pub AND p.proowner = adm
+                  AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_proc'::regclass
+                                     AND dp.objid = p.oid AND dp.deptype = 'e'))
+       OR EXISTS (SELECT FROM pg_type t WHERE t.typnamespace = pub AND t.typowner = adm
+                  AND NOT EXISTS (SELECT FROM pg_depend dp WHERE dp.classid = 'pg_type'::regclass
+                                     AND dp.objid = t.oid AND dp.deptype = 'e'))
+       OR EXISTS (SELECT FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+                   WHERE c.relnamespace = pub AND adm = ANY (p.polroles)) THEN
+        RAISE EXCEPTION 'objects in schema public still belong to %: move them to % by hand', ${admin_lit}, own_name;
+    END IF;
+END
+\$pastegate_owner\$;
+COMMIT;
+SQL
+}
+
+# Container: the owner of the tables is the role CONTAINER_OWNER_USER (not the
+# image's bootstrap superuser 'pastegate', which stays the database admin). Its
+# password is kept from migration.env, otherwise generated; the role is set up
+# first, then the file is written. Idempotent.
+ensure_container_owner() {
+    local mig pass=""
+    header "Database owner"
+    mig="$(read_migration_url)" || error "Cannot read the owner login – nothing was changed in the database."
+    if [[ -n "$mig" ]] && parse_db_url "$mig" && [[ "$DBURL_USER" == "$CONTAINER_OWNER_USER" && -n "$DBURL_PASS" ]]; then
+        pass="$(url_decode "$DBURL_PASS")"
+    else
+        pass="$(new_db_password)"
+    fi
+    owner_role_sql "$CONTAINER_OWNER_USER" "$pass" pastegate | db_psql_script 2>&1 | hide_secrets \
+        || error "Could not set up the database owner $CONTAINER_OWNER_USER – check the output above. The schema was not migrated."
+    write_migration_env "postgresql://${CONTAINER_OWNER_USER}:$(url_encode "$pass")@db:5432/pastegate"
+    success "Database pastegate and its objects belong to $CONTAINER_OWNER_USER"
+}
+
+# env_get <NAME>: value of NAME in backend/.env (the last assignment wins, as in
+# python-dotenv and systemd); surrounding quotes are dropped. Empty if missing.
+env_get() {
+    local v
+    v="$(sed -n "s/^$1=//p" "$INSTALL_DIR/backend/.env" | tail -n 1)"
+    [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]] && v="${BASH_REMATCH[1]}"
+    printf '%s' "$v"
+}
+
+# env_rewrite NAME=VALUE... -NAME...: sets (replaces the first assignment, drops
+# later ones, appends if missing) or removes keys of backend/.env in one atomic
+# step. Refuses a symlink, hard link or non-regular file (like ensure_env_secret).
+# The new file is written as a 600 temporary file next to .env, gets owner and
+# mode of the old one and replaces it with a rename: never a moment with a
+# partial or a more readable .env. Nothing is written when nothing changes.
+env_rewrite() {
+    local env="$INSTALL_DIR/backend/.env" dir tmp owner mode a
+    if [[ -L "$env" || ! -f "$env" ]] || [[ "$(stat -c %h "$env")" != 1 ]]; then
+        error "$env is a symlink, hard link or not a regular file – refusing to continue. Check the installation for tampering."
+    fi
+    for a in "$@"; do
+        [[ "$a" =~ ^(-[A-Z_][A-Z0-9_]*|[A-Z_][A-Z0-9_]*=.*)$ && "$a" != *$'\n'* ]] || error "env_rewrite: invalid argument"
+    done
+    dir="$(dirname "$env")"
+    owner="$(stat -c '%u:%g' "$env")"; mode="$(stat -c '%a' "$env")"
+    tmp="$(umask 077 && mktemp "$dir/.env.XXXXXX")" || error "Cannot create a temporary file in $dir"
+    # The assignments go through the environment: awk -v would interpret backslashes
+    if ! ENV_REWRITE="$(printf '%s\n' "$@")" awk '
+        BEGIN {
+            n = split(ENVIRON["ENV_REWRITE"], items, "\n")
+            for (i = 1; i <= n; i++) {
+                if (items[i] == "") continue
+                if (substr(items[i], 1, 1) == "-") { drop[substr(items[i], 2)] = 1; continue }
+                p = index(items[i], "="); name = substr(items[i], 1, p - 1)
+                line[name] = items[i]; order[++m] = name
+            }
+        }
+        {
+            p = index($0, "="); name = p > 0 ? substr($0, 1, p - 1) : ""
+            if (name in drop) next
+            if (name in line) { if (!(name in done)) { print line[name]; done[name] = 1 }; next }
+            print
+        }
+        END { for (i = 1; i <= m; i++) if (!(order[i] in done)) print line[order[i]] }
+    ' "$env" > "$tmp"; then
+        rm -f -- "$tmp"; error "Cannot rewrite $env – it was not changed."
+    fi
+    if cmp -s "$tmp" "$env"; then rm -f -- "$tmp"; return 0; fi
+    chown "$owner" "$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$env" \
+        || { rm -f -- "$tmp"; error "Cannot replace $env – it was not changed."; }
+}
+
+# Update: the application gets its own login (role APP_DB_USER), idempotent.
+# ensure_app_db_login <native|container>
+# - native: the owner login comes from migration.env; if it is not there yet, from
+#   MIGRATION_DATABASE_URL in .env (block A/B development states) or from the
+#   current DATABASE_URL (0.2: the owner). It is written to migration.env, then
+#   DATABASE_URL becomes the app login and MIGRATION_DATABASE_URL leaves .env.
+# - container: the owner is CONTAINER_OWNER_USER (ensure_container_owner runs first).
+# - A DATABASE_URL of APP_DB_USER keeps its password and the role is reset to it;
+#   one of the owner gets a new app login. Another role is left as it is (check-db
+#   decides).
+# The role is set before the files are written, migration.env before .env: a
+# failure in between leaves a state the next run starts from.
+ensure_app_db_login() {
+    local mode="$1" cur mig="" owner scheme user upass rest pass url changes=()
+    local env="$INSTALL_DIR/backend/.env"
+    header "Database login of the application"
+    cur="$(env_get DATABASE_URL)"
+    parse_db_url "$cur" \
+        || error "DATABASE_URL in $env is missing or not a URL like postgresql://user:password@host:port/pastegate – fix it and run the update again."
+    scheme="$DBURL_SCHEME"; user="$DBURL_USER"; upass="$DBURL_PASS"; rest="$DBURL_REST"
+    if [[ "$mode" == container ]]; then
+        owner="$CONTAINER_OWNER_USER"
+    else
+        mig="$(read_migration_url)" || error "Cannot read the owner login – nothing was changed."
+        [[ -n "$mig" ]] || mig="$(env_get MIGRATION_DATABASE_URL)"
+        if [[ -n "$mig" ]]; then
+            parse_db_url "$mig" \
+                || error "MIGRATION_DATABASE_URL is not a URL like postgresql://user:password@host:port/pastegate – fix it ($MIGRATION_ENV_DIR/migration.env or $env) and run the update again."
+            owner="$DBURL_USER"
+        else
+            [[ "$user" != "$APP_DB_USER" ]] \
+                || error "DATABASE_URL in $env uses $APP_DB_USER, but the owner login is missing – put MIGRATION_DATABASE_URL=<owner URL> into $MIGRATION_ENV_DIR/migration.env (root, mode 600) and run the update again."
+            owner="$user"; mig="$cur"
+        fi
+    fi
+    if [[ "$user" == "$APP_DB_USER" && -n "$upass" ]]; then
+        pass="$(url_decode "$upass")"
+    elif [[ "$user" == "$owner" || "$mode" == container || "$user" == "$APP_DB_USER" ]]; then
+        pass="$(new_db_password)"
+    else
+        warn "DATABASE_URL uses the role '$user' (neither the owner nor $APP_DB_USER) – left as it is; the database check decides whether it may be used."
+        pass=""
+    fi
+    if [[ -n "$pass" ]]; then
+        create_app_db_role "$pass" "$owner"
+        info "Only $owner and $APP_DB_USER may connect to the database now: other database roles (monitoring, BI) need GRANT CONNECT ON DATABASE pastegate TO <role>."
+        url="${scheme}://${APP_DB_USER}:$(url_encode "$pass")@${rest}"
+        [[ "$url" == "$cur" ]] || changes+=("DATABASE_URL=$url")
+    fi
+    [[ "$mode" != native ]] || write_migration_env "$mig"
+    if grep -q '^MIGRATION_DATABASE_URL=' "$env"; then changes+=("-MIGRATION_DATABASE_URL"); fi
+    if (( ${#changes[@]} )); then
+        env_rewrite "${changes[@]}"
+        success "Database login ready, .env updated ($(printf '%s\n' "${changes[@]}" | sed -E 's/^-?([A-Z_]+).*/\1/' | paste -sd ' ' -))"
+    else
+        success "Database login ready, .env unchanged"
+    fi
+}
+
+# ── Database backup before an update ──────────────────────────────
+# --update dumps the database before any file is replaced and before any
+# migration can run: $UPDATE_BACKUP_DIR/pre-update_<date>_<time>.sql.gz, root,
+# mode 600. The directory is root:root 700 and separate from the nightly backups
+# (owned by postgres), so nobody else can swap, replace or plant files there.
+# After a successful update the newest PRE_UPDATE_KEEP are kept; a failed update
+# never prunes. uninstall.sh --purge deletes them.
+
+# db_cmd <tool> [args...]: a PostgreSQL client tool against the database server
+# of the installation. Native: as OS user postgres (peer auth). Container: in the
+# db container as the database owner, started with the runtime itself and not
+# through compose (some compose versions print their own lines to stdout, which
+# would end up in the dump).
+db_cmd() {
+    local tool="$1"; shift
+    if [[ "$RUNTIME_EFF" == native ]]; then
+        if command -v runuser &>/dev/null; then
+            ( cd / && runuser -u postgres -- "$tool" "$@" )
+        else
+            ( cd / && su -s /bin/sh postgres -c "$(printf '%q ' "$tool" "$@")" )
+        fi
+    else
+        "$RUNTIME_EFF" exec "$DB_CONTAINER" "$tool" -U pastegate "$@"
+    fi
+}
+
+# Name of the running db container of the installation; exit 1 if there is none.
+# Compose v2 normalises the project name (directory name in lower case, only
+# a-z 0-9 _ -, no leading _ or -); podman-compose may keep the directory name.
+db_container_name() {
+    local raw project name p
+    raw="$COMPOSE_PROJECT"
+    project="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//')"
+    for p in "$project" "$raw"; do
+        name="$("$RUNTIME_EFF" ps --filter "label=com.docker.compose.project=$p" \
+            --filter "label=com.docker.compose.service=db" --format '{{.Names}}' 2>/dev/null | head -1)" || name=""
+        [[ -n "$name" ]] && { echo "$name"; return 0; }
+    done
+    for p in "$project" "$raw"; do
+        name="$("$RUNTIME_EFF" ps --format '{{.Names}}' 2>/dev/null \
+            | grep -Fx -e "${p}-db-1" -e "${p}_db_1" | head -1)" || name=""
+        [[ -n "$name" ]] && { echo "$name"; return 0; }
+    done
+    return 1
+}
+
+# Container: the db service of compose.yml must run for the size check, the dump,
+# the app login and the migrations. Starts only the db service if needed and
+# waits until it accepts connections. Sets DB_CONTAINER.
+# start_db_container [<note>]: <note> ends every error message (default: nothing
+# was changed – the update before the backup).
+# Ready means ready over TCP: on the first start the image initialises the
+# database with a temporary server that listens on the socket only.
+start_db_container() {
+    local note="${1- – nothing was changed.}"
+    DB_CONTAINER="$(db_container_name)" || DB_CONTAINER=""
+    if [[ -z "$DB_CONTAINER" ]]; then
+        info "Starting the database container…"
+        ( cd "$INSTALL_DIR" && $COMPOSE -p "$COMPOSE_PROJECT" -f compose.yml up -d db ) 2>&1 | hide_secrets \
+            || error "Could not start the database container${note}"
+        DB_CONTAINER="$(db_container_name)" || error "No running database container found${note}"
+    fi
+    for _ in $(seq 1 60); do
+        db_cmd pg_isready -q -h 127.0.0.1 &>/dev/null && return 0
+        sleep 2
+    done
+    error "The database container $DB_CONTAINER is not ready after 120 s${note}"
+}
+
+# update_backup_dir_ok: UPDATE_BACKUP_DIR is a real directory (no symlink),
+# owned by UPDATE_BACKUP_UID, mode 700. Prints the problem and returns 1 otherwise.
+update_backup_dir_ok() {
+    local d="$UPDATE_BACKUP_DIR" got
+    if [[ -L "$d" || ! -d "$d" ]]; then
+        echo "$d is a symlink or not a directory"; return 1
+    fi
+    got="$(stat -c '%u %a' "$d")" || { echo "cannot read owner and mode of $d"; return 1; }
+    [[ "$got" == "$UPDATE_BACKUP_UID 700" ]] \
+        || { echo "$d has owner uid and mode '$got', expected '$UPDATE_BACKUP_UID 700'"; return 1; }
+}
+
+# Creates UPDATE_BACKUP_DIR (root:root 700) if it is missing and refuses to go
+# on when it is not a private root directory. Runs before any other change.
+prepare_update_backup_dir() {
+    local problem
+    if [[ ! -e "$UPDATE_BACKUP_DIR" && ! -L "$UPDATE_BACKUP_DIR" ]]; then
+        mkdir -p "$(dirname "$UPDATE_BACKUP_DIR")"
+        mkdir -m 700 "$UPDATE_BACKUP_DIR" || error "Cannot create $UPDATE_BACKUP_DIR – nothing was changed."
+        chown root:root "$UPDATE_BACKUP_DIR"
+    fi
+    problem="$(update_backup_dir_ok)" \
+        || error "Backup directory not safe: $problem. Fix it (root:root, mode 700, no symlink) and run the update again – nothing was changed."
+}
+
+# Free space in bytes on the file system of $UPDATE_BACKUP_DIR (of its nearest
+# existing parent while it does not exist yet).
+backup_free_bytes() {
+    local dir="$UPDATE_BACKUP_DIR" kb
+    while [[ ! -d "$dir" ]]; do dir="$(dirname "$dir")"; done
+    kb="$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')" || kb=""
+    [[ "$kb" =~ ^[0-9]+$ ]] || return 1
+    echo $(( kb * 1024 ))
+}
+
+# Aborts before any change when the file system of $UPDATE_BACKUP_DIR has less
+# free space than the database size plus PRE_UPDATE_MARGIN_MB (the gzip dump is
+# smaller than the database, so this is an upper bound).
+check_backup_space() {
+    local size free need mib=1048576
+    size="$(db_cmd psql -X -Atq -d pastegate -c "SELECT pg_database_size('pastegate')" 2>/dev/null)" || size=""
+    [[ "$size" =~ ^[0-9]+$ ]] \
+        || error "Cannot read the size of the database 'pastegate' (is PostgreSQL running?) – nothing was changed."
+    free="$(backup_free_bytes)" || error "Cannot read the free space for $UPDATE_BACKUP_DIR – nothing was changed."
+    need=$(( size + PRE_UPDATE_MARGIN_MB * mib ))
+    if (( free < need )); then
+        error "Not enough free space for the database backup in $UPDATE_BACKUP_DIR: $(( (need + mib - 1) / mib )) MiB needed (database $(( (size + mib - 1) / mib )) MiB + ${PRE_UPDATE_MARGIN_MB} MiB margin), $(( free / mib )) MiB free. Free up space and run the update again – nothing was changed."
+    fi
+    success "Free space for the backup: $(( free / mib )) MiB (needed: $(( (need + mib - 1) / mib )) MiB)"
+}
+
+# Dumps the database to a new pre-update file. Returns 1 (never exits) when the
+# dump fails, so the caller can restart what it stopped; no partial file is left
+# behind. Old dumps are pruned only at the end of a successful update.
+pre_update_dump() {
+    header "Database backup before the update"
+    local problem file
+    problem="$(update_backup_dir_ok)" || { warn "$problem"; return 1; }
+    file="$UPDATE_BACKUP_DIR/pre-update_$(date +%Y-%m-%d_%H%M%S).sql.gz"
+    if [[ -e "$file" || -L "$file" ]]; then warn "$file exists already"; return 1; fi
+    # Written under a temporary name (mode 600 from the start) and renamed when
+    # complete; on_update_exit removes it if the update is interrupted
+    PRE_UPDATE_TMP="$(umask 077 && mktemp "$UPDATE_BACKUP_DIR/.pre-update.XXXXXX")" \
+        || { PRE_UPDATE_TMP=""; warn "Cannot create a file in $UPDATE_BACKUP_DIR"; return 1; }
+    info "Dumping the database to $file…"
+    if ! ( set -o pipefail; umask 077; db_cmd pg_dump pastegate | gzip > "$PRE_UPDATE_TMP" ); then
+        rm -f -- "$PRE_UPDATE_TMP"; PRE_UPDATE_TMP=""; warn "pg_dump failed"; return 1
+    fi
+    # A valid gzip whose content ends like every complete plain-text pg_dump
+    # (newer versions add a few lines such as \unrestrict after the marker)
+    if [[ ! -s "$PRE_UPDATE_TMP" ]] || ! gzip -t "$PRE_UPDATE_TMP" 2>/dev/null \
+        || ! gzip -cd "$PRE_UPDATE_TMP" | tail -n 20 | grep 'PostgreSQL database dump complete' >/dev/null; then
+        rm -f -- "$PRE_UPDATE_TMP"; PRE_UPDATE_TMP=""; warn "The dump is empty or incomplete"; return 1
+    fi
+    mv -f -- "$PRE_UPDATE_TMP" "$file" \
+        || { rm -f -- "$PRE_UPDATE_TMP"; PRE_UPDATE_TMP=""; warn "Cannot rename the dump to $file"; return 1; }
+    PRE_UPDATE_TMP=""
+    PRE_UPDATE_DUMP="$file"
+    success "Database backup: $file ($(du -h "$file" | cut -f1))"
+}
+
+# Keeps the newest PRE_UPDATE_KEEP pre-update dumps (by the date in the name).
+# Called only at the end of a successful update. Only regular files with exactly
+# the name pre-update dumps get are touched.
+prune_pre_update_dumps() {
+    local LC_ALL=C dumps=() f i
+    update_backup_dir_ok >/dev/null || return 0
+    for f in "$UPDATE_BACKUP_DIR"/pre-update_*.sql.gz; do
+        [[ -f "$f" && ! -L "$f" ]] || continue
+        [[ "${f##*/}" =~ ^pre-update_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.sql\.gz$ ]] && dumps+=("$f")
+    done
+    for (( i = 0; i < ${#dumps[@]} - PRE_UPDATE_KEEP; i++ )); do
+        rm -f -- "${dumps[i]}"
+        info "Old pre-update backup removed: ${dumps[i]}"
+    done
+}
+
+# Where the pre-update dump is and how to go back with it. Printed at the end of
+# --update and when it fails after the dump was taken. Restore steps: stop the
+# app, drop and re-create the database owned by pastegate, load the dump (plain
+# SQL with owner statements; as superuser natively, as the superuser pastegate in the
+# container), then install the previous release again with its install.sh --update.
+print_restore_hint() {
+    [[ -n "$PRE_UPDATE_DUMP" ]] || return 0
+    local f="$PRE_UPDATE_DUMP" c
+    echo ""
+    echo "  Database backup taken before this update: $f"
+    echo "  To go back: restore it as below, then run 'sudo bash install.sh --update'"
+    echo "  from the package of the previous release."
+    if [[ "$LEGACY_LAYOUT" == yes && "$LAYOUT_MIGRATING" == no && -L "/opt/$LEGACY_SLUG" ]]; then
+        echo "  This update moved the installation from $LEGACY_SLUG to $SLUG: before the"
+        echo "  previous release, move it back as described in docs/upgrade-antipastar.md (Rollback)."
+    fi
+    if [[ "$RUNTIME_EFF" == native ]]; then
+        cat << EOF
+    sudo systemctl stop $SERVICE
+    sudo -u postgres psql -c 'DROP DATABASE pastegate'
+    sudo -u postgres psql -c 'CREATE DATABASE pastegate OWNER pastegate'
+    sudo sh -c 'gunzip -c "$f" | runuser -u postgres -- psql -q -1 -v ON_ERROR_STOP=1 pastegate'
+EOF
+        echo "  A release older than 0.3 logs in as the owner: before its install.sh --update,"
+        echo "  set DATABASE_URL in $INSTALL_DIR/backend/.env to the value of MIGRATION_DATABASE_URL"
+        echo "  in $MIGRATION_ENV_DIR/migration.env."
+        echo "  After restoring a dump of 0.3 or later, run install.sh --update of that release"
+        echo "  once: it sets the connect rights of the database again."
+    else
+        c="$(compose_cmd) -p $COMPOSE_PROJECT -f compose.yml"
+        cat << EOF
+    cd "$INSTALL_DIR"
+    sudo $c stop app
+    sudo $c up -d db
+    sudo $c exec -T db psql -U pastegate -d postgres -c 'DROP DATABASE pastegate'
+    sudo $c exec -T db psql -U pastegate -d postgres -c 'CREATE DATABASE pastegate OWNER pastegate'
+    sudo sh -c 'gunzip -c "$f" | $c exec -T db psql -U pastegate -q -1 -v ON_ERROR_STOP=1 pastegate'
+EOF
+        echo "  A release older than 0.3 logs in as the owner and migrates at start: before its"
+        echo "  install.sh --update, set DATABASE_URL in $INSTALL_DIR/backend/.env to"
+        echo "  postgresql://pastegate:<POSTGRES_PASSWORD from compose.yml>@db:5432/pastegate."
+        echo "  After restoring a dump of 0.3 or later, run install.sh --update of that release"
+        echo "  once: it sets the database owner and the connect rights again."
+    fi
+    echo ""
+}
+
+# ── Move an installation of the former name to the new names ──────
+# Runs in --update after the database backup, while the service (native) or the
+# app container is stopped, and before any file is replaced. Moves every
+# directory of the old name and leaves a symlink at the old path: nginx keeps
+# finding the certificate under /etc/pastegate/tls, a SIEM agent keeps reading
+# /var/log/pastegate, scripts keep working. Native: also renames the service user
+# and its group (same uid and gid, so file owners stay right) and replaces the
+# systemd unit, the backup cron and the logrotate file; copies of the old ones
+# stay in $CONF_DIR/legacy for a rollback. The database is not touched.
+# Container: the compose project keeps its old name (it names the database
+# volume). Every step is recorded; a failure undoes them in reverse order
+# (undo_legacy_layout, from on_update_exit), so the old installation starts again.
+layout_record() {  # <command...>: one undo step
+    LAYOUT_UNDO+=("$(printf '%q ' "$@")")
+}
+layout_unmove() {  # <old> <new>: undo of a move
+    if [[ -L "$1" ]]; then rm -f -- "$1"; fi
+    mv -- "$2" "$1"
+}
+layout_restore() {  # <saved copy> <path>
+    cp -p -- "$1" "$2"
+}
+# Files of the old name that the move replaces (native)
+legacy_files() {
+    printf '%s\n' "/etc/systemd/system/$LEGACY_SLUG.service" "/etc/cron.d/$LEGACY_SLUG-backup" \
+        "/usr/local/bin/$LEGACY_SLUG-backup" "/etc/logrotate.d/$LEGACY_SLUG"
+}
+# Name of the saved copy in $CONF_DIR/legacy (cron and logrotate files get a suffix)
+legacy_file_name() {
+    case "$1" in
+        */cron.d/*) echo "${1##*/}.cron";;
+        */logrotate.d/*) echo "${1##*/}.logrotate";;
+        *) echo "${1##*/}";;
+    esac
+}
+migrate_legacy_layout() {
+    [[ "$LEGACY_LAYOUT" == yes ]] || return 0
+    header "Moving the installation to the new name ($LEGACY_SLUG → $SLUG)"
+    LAYOUT_MIGRATING=yes
+    LAYOUT_SAVE="$(mktemp -d)"
+    local old new f name
+    if [[ "$RUNTIME_EFF" == native ]]; then
+        systemctl disable --quiet "$LEGACY_SLUG" 2>/dev/null || true
+        layout_record systemctl enable --quiet "$LEGACY_SLUG"
+        # Unit, backup cron, backup script and logrotate file of the old name
+        while read -r f; do
+            [[ -f "$f" && ! -L "$f" ]] || continue
+            name="$(legacy_file_name "$f")"
+            cp -p -- "$f" "$LAYOUT_SAVE/$name"
+            rm -f -- "$f"
+            layout_record layout_restore "$LAYOUT_SAVE/$name" "$f"
+        done < <(legacy_files)
+        systemctl daemon-reload
+        if id "$LEGACY_SLUG" &>/dev/null; then
+            pkill -KILL -u "$LEGACY_SLUG" 2>/dev/null || true
+            usermod -l "$SLUG" "$LEGACY_SLUG" || error "Could not rename the user $LEGACY_SLUG to $SLUG."
+            layout_record usermod -l "$LEGACY_SLUG" "$SLUG"
+            if getent group "$LEGACY_SLUG" &>/dev/null; then
+                groupmod -n "$SLUG" "$LEGACY_SLUG" || error "Could not rename the group $LEGACY_SLUG to $SLUG."
+                layout_record groupmod -n "$LEGACY_SLUG" "$SLUG"
+            fi
+            success "Service user and group: $LEGACY_SLUG → $SLUG (uid and gid unchanged)"
+        fi
+    fi
+    while read -r old new; do
+        [[ -d "$old" && ! -L "$old" ]] || continue
+        mv -- "$old" "$new" || error "Could not move $old to $new."
+        layout_record layout_unmove "$old" "$new"
+        ln -s -- "$new" "$old" || error "Could not create the symlink $old."
+        success "$old → $new (symlink left at $old)"
+    done < <(legacy_dir_pairs)
+    PRE_UPDATE_DUMP_LEGACY="$PRE_UPDATE_DUMP"
+    use_new_names
+    if [[ -n "$PRE_UPDATE_DUMP" ]]; then PRE_UPDATE_DUMP="$UPDATE_BACKUP_DIR/${PRE_UPDATE_DUMP##*/}"; fi
+    if compgen -G "$LAYOUT_SAVE/*" >/dev/null; then
+        # Kept for a rollback to a release of the former name (docs/upgrade-antipastar.md)
+        mkdir -p "$CONF_DIR/legacy"
+        chmod 700 "$CONF_DIR/legacy"
+        layout_record rm -rf -- "$CONF_DIR/legacy"
+        cp -p -- "$LAYOUT_SAVE"/* "$CONF_DIR/legacy/"
+        success "Copies of the old unit, cron and logrotate files: $CONF_DIR/legacy"
+    fi
+    LAYOUT_MIGRATING=no
+}
+
+# Undo of an unfinished migrate_legacy_layout (from on_update_exit): back to the
+# old names, so the old installation can start again.
+undo_legacy_layout() {
+    local i
+    warn "Moving the installation back to the old name ($LEGACY_SLUG)…"
+    for (( i = ${#LAYOUT_UNDO[@]} - 1; i >= 0; i-- )); do
+        eval "${LAYOUT_UNDO[i]}" || warn "Undo step failed: ${LAYOUT_UNDO[i]}"
+    done
+    LAYOUT_UNDO=()
+    if [[ "$RUNTIME_EFF" == native ]]; then systemctl daemon-reload || true; fi
+    use_legacy_names
+    if [[ -n "$PRE_UPDATE_DUMP_LEGACY" ]]; then PRE_UPDATE_DUMP="$PRE_UPDATE_DUMP_LEGACY"; fi
+    LAYOUT_MIGRATING=no
+}
+
+# EXIT trap of --update: removes an unfinished dump file. On a failure or an
+# interruption: starts the service (native) or the app container again only
+# while the old code and schema are untouched (stopped by this update, no file
+# replaced, no migration started); otherwise it stays stopped, because new code
+# must never run against the old schema. Then says where the backup is.
+on_update_exit() {
+    local rc="$1" stopped=no compose
+    if [[ -n "$PRE_UPDATE_TMP" ]]; then rm -f -- "$PRE_UPDATE_TMP"; PRE_UPDATE_TMP=""; fi
+    [[ "$rc" != 0 && "$LAYOUT_MIGRATING" == yes ]] && undo_legacy_layout
+    if [[ -n "$LAYOUT_SAVE" ]]; then rm -rf -- "$LAYOUT_SAVE"; LAYOUT_SAVE=""; fi
+    (( rc == 0 )) && return 0
+    if [[ "$SERVICE_STOPPED_BY_UPDATE" == yes ]]; then
+        stopped=yes
+        if [[ "$CODE_REPLACED" == no && "$MIGRATION_STARTED" == no ]]; then
+            warn "Starting $SERVICE.service again (old code, no migration has run)…"
+            if systemctl start "$SERVICE"; then success "$SERVICE.service started again"
+            else warn "$SERVICE.service did not start – check: journalctl -u $SERVICE -n 50"; fi
+            SERVICE_STOPPED_BY_UPDATE=no
+        else
+            warn "$SERVICE.service stays stopped: the new code is in place but the update did not finish. Run the update again, or restore the backup below and reinstall the previous release."
+        fi
+    fi
+    if [[ "$APP_STOPPED_BY_UPDATE" == yes ]]; then
+        stopped=yes
+        compose="$(compose_cmd) -p $COMPOSE_PROJECT -f compose.yml"
+        if [[ "$CODE_REPLACED" == no ]]; then
+            warn "Starting the app container again (no file was replaced)…"
+            if ( cd "$INSTALL_DIR" && $compose start app ) 2>&1 | hide_secrets; then
+                success "App container started again"
+            else
+                warn "The app container did not start – start it with: cd \"$INSTALL_DIR\" && $compose start app"
+            fi
+            APP_STOPPED_BY_UPDATE=no
+        else
+            warn "The app container is stopped: the new files are in place but the update did not finish. Run the update again, or restore the backup below and reinstall the previous release; then start it with: cd \"$INSTALL_DIR\" && $compose up -d"
+        fi
+    fi
+    if [[ -z "$PRE_UPDATE_DUMP" && "$stopped" == yes ]]; then
+        warn "The update stopped before the database backup was complete: no file was replaced and the database is unchanged."
+    fi
+    print_restore_hint
+    return 0
+}
+
 setup_native_backup() {
     header "Backup configuration"
-    local BACKUP_DIR=/var/backups/pastegate
+    local BACKUP_DIR="$NIGHTLY_BACKUP_DIR"
     mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"; chown postgres:postgres "$BACKUP_DIR" 2>/dev/null || true
-    cat > /usr/local/bin/pastegate-backup << 'BACKUP_SCRIPT'
+    # The database keeps its name 'pastegate'. Dumps of the former name
+    # (pastegate_*.sql.gz) age out with the same 7 days.
+    cat > "/usr/local/bin/$SLUG-backup" << BACKUP_SCRIPT
 #!/usr/bin/env bash
 set -euo pipefail
-BACKUP_DIR=/var/backups/pastegate
-FILE="${BACKUP_DIR}/pastegate_$(date +%Y-%m-%d_%H%M).sql.gz"
+BACKUP_DIR=$BACKUP_DIR
+FILE="\${BACKUP_DIR}/${SLUG}_\$(date +%Y-%m-%d_%H%M).sql.gz"
 # Runs as OS user postgres (peer auth via the local socket)
-pg_dump pastegate | gzip > "$FILE"
-chmod 600 "$FILE"
-find "$BACKUP_DIR" -name 'pastegate_*.sql.gz' -mtime +7 -delete
-echo "Backup created: $FILE"
+pg_dump pastegate | gzip > "\$FILE"
+chmod 600 "\$FILE"
+find "\$BACKUP_DIR" \( -name '${SLUG}_*.sql.gz' -o -name '${LEGACY_SLUG}_*.sql.gz' \) -mtime +7 -delete
+echo "Backup created: \$FILE"
 BACKUP_SCRIPT
-    chmod 755 /usr/local/bin/pastegate-backup
-    local CRON_FILE=/etc/cron.d/pastegate-backup
+    chmod 755 "/usr/local/bin/$SLUG-backup"
+    local CRON_FILE="/etc/cron.d/$SLUG-backup"
     # Output goes to syslog/journal: postgres may not create files under /var/log,
     # and redirecting there would abort the job before it starts.
     if [[ -d /etc/cron.d ]]; then
-        echo "0 2 * * * postgres /usr/local/bin/pastegate-backup 2>&1 | logger -t pastegate-backup" > "$CRON_FILE"
+        echo "0 2 * * * postgres /usr/local/bin/$SLUG-backup 2>&1 | logger -t $SLUG-backup" > "$CRON_FILE"
         chmod 644 "$CRON_FILE"
     fi
     success "Backup cron configured (daily at 02:00, 7-day retention)"
@@ -1196,14 +2247,14 @@ BACKUP_SCRIPT
 
 # ── Generate SETUP_TOKEN ──────────────────────────────────────────
 # The token lives in $STATE_DIR and belongs to the account the app runs as
-# (native: pastegate, 600), so the backend can delete it after setup. The file
+# (native: the service user, 600), so the backend can delete it after setup. The file
 # is only cleanup: once setup_state.completed is set in the DB, every setup
 # endpoint answers 403, token or not.
 write_setup_token() {
     header "Generating setup token"
     SETUP_TOKEN="$(openssl rand -hex 32)"
     local owner="$CONTAINER_UID"   # container: app user of the image (bind mount $STATE_DIR)
-    [[ "$RUNTIME_EFF" == "native" ]] && owner=pastegate
+    [[ "$RUNTIME_EFF" == "native" ]] && owner=$SERVICE
     mkdir -p "$STATE_DIR"
     chown "$owner:$owner" "$STATE_DIR"; chmod 700 "$STATE_DIR"
     ( umask 077; echo -n "$SETUP_TOKEN" > "$STATE_DIR/SETUP_TOKEN" )
@@ -1221,18 +2272,25 @@ connectivity_test() {
     sleep 2
     API_CODE=$(curl -sk -o /dev/null -w "%{http_code}" "http://127.0.0.1:8000/api/v1/ping" 2>/dev/null || echo "000")
     [[ "$API_CODE" == "200" ]] && success "Backend reachable (port 8000)" \
-        || warn "Backend not responding (HTTP $API_CODE) – check (container: logs / native: journalctl -u pastegate)"
+        || warn "Backend not responding (HTTP $API_CODE) – check (container: logs / native: journalctl -u $SERVICE)"
 }
 
 if [[ "$UPDATE" == "yes" ]]; then
+    # Failure or interruption: clean up, restart if safe, say where the backup is
+    trap 'on_update_exit $?' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     case "$RUNTIME_EFF" in
         podman|docker) update_container;;
         native)        update_native;;
         *)             error "Unknown runtime: $RUNTIME_EFF";;
     esac
+    # Only after a successful update: a failed one keeps every dump
+    prune_pre_update_dumps
     connectivity_test
     echo ""
-    echo -e "${GREEN}  Pastegate update complete${RESET} (nginx, TLS and data unchanged; .env only gained missing keys)"
+    echo -e "${GREEN}  $PRODUCT update complete${RESET} (nginx, TLS and data unchanged; .env only gained missing keys, the app logs in as $APP_DB_USER)"
+    print_restore_hint
     echo ""
     exit 0
 fi
@@ -1248,7 +2306,7 @@ connectivity_test
 # ── Summary ───────────────────────────────────────────────────────
 echo ""
 echo -e "${BOLD}══════════════════════════════════════════════════════${RESET}"
-echo -e "${GREEN}  Pastegate installation complete${RESET}"
+echo -e "${GREEN}  $PRODUCT installation complete${RESET}"
 echo -e "${BOLD}══════════════════════════════════════════════════════${RESET}"
 echo ""
 echo -e "  Dashboard:   ${CYAN}${PROTO}://${DOMAIN}${RESET}"
@@ -1265,10 +2323,10 @@ echo ""
 echo -e "  Token file:  ${STATE_DIR}/SETUP_TOKEN (chmod 600, deleted after setup)"
 echo -e "  Runtime:     ${RUNTIME_EFF}"
 if [[ "$RUNTIME_EFF" == "native" ]]; then
-    echo -e "  Logs:        journalctl -u pastegate -f"
-    echo -e "  Config:      ${INSTALL_DIR}/backend/.env (root:pastegate 640)"
+    echo -e "  Logs:        journalctl -u $SERVICE -f"
+    echo -e "  Config:      ${INSTALL_DIR}/backend/.env (root:$SERVICE 640)"
 else
-    echo -e "  Logs:        cd ${INSTALL_DIR} && $(compose_cmd) logs -f"
+    echo -e "  Logs:        cd ${INSTALL_DIR} && $(compose_cmd) -p $COMPOSE_PROJECT logs -f"
 fi
 echo -e "  Update:      sudo bash install.sh --update   (from a new source checkout)"
 echo -e "  Uninstall:   sudo bash ${INSTALL_DIR}/uninstall.sh   (--purge wipes data)"

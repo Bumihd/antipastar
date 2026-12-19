@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the release package pastegate-<ref>.zip from a git ref: the source of the
+# Builds the release package antipastar-<ref>.zip from a git ref: the source of the
 # ref plus the dashboard build in backend/static, so servers need no Node.js.
 # build-info.json names the dashboard version; install.sh uses the build only if
 # it matches dashboard/package.json.
@@ -16,16 +16,16 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # Never from the working tree: only what is committed in <ref>
-git -C "$repo" archive --prefix=pastegate/ "$commit" | tar -x -C "$work"
-( cd "$work/pastegate/dashboard" && npm ci --no-audit --no-fund && npm run build )
-rm -rf "$work/pastegate/dashboard/node_modules"
+git -C "$repo" archive --prefix=antipastar/ "$commit" | tar -x -C "$work"
+( cd "$work/antipastar/dashboard" && npm ci --no-audit --no-fund && npm run build )
+rm -rf "$work/antipastar/dashboard/node_modules"
 
-version="$(node -p "require(process.argv[1]).version" "$work/pastegate/dashboard/package.json")"
+version="$(node -p "require(process.argv[1]).version" "$work/antipastar/dashboard/package.json")"
 printf '{"version": "%s", "commit": "%s"}\n' "$version" "$commit" \
-    > "$work/pastegate/backend/static/build-info.json"
+    > "$work/antipastar/backend/static/build-info.json"
 
-name="pastegate-${ref//\//-}"
+name="antipastar-${ref//\//-}"
 rm -f "$out/$name.zip" "$out/$name.zip.sha256"
-( cd "$work" && zip -qr -X "$out/$name.zip" pastegate )
+( cd "$work" && zip -qr -X "$out/$name.zip" antipastar )
 ( cd "$out" && sha256sum "$name.zip" > "$name.zip.sha256" )
 echo "$out/$name.zip"

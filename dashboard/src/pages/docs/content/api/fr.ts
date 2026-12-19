@@ -159,7 +159,7 @@ const fr: ApiDoc = {
         lang: '"de" | "en" | "fr" | "es" (facultatif, par défaut : langue de l\'organisation)',
         key_id: "string – UUID d'une clé de base active",
         server_url:
-          'string (facultatif) – p. ex. https://pastegate.example.com ou http://10.0.0.10 ; par défaut : SERVER_URL du fichier .env',
+          'string (facultatif) – p. ex. https://antipastar.example.com ou http://10.0.0.10 ; par défaut : SERVER_URL du fichier .env',
         replace_previous:
           'boolean (par défaut false) – révoquer les anciennes clés de déploiement de cette clé de base',
         report_identity:
@@ -168,7 +168,7 @@ const fr: ApiDoc = {
     },
     data_stats: {
       description:
-        "Chiffres agrégés de l'organisation pour des tableaux de bord externes – accessibles à tous les rôles, sans données personnelles. Accepte un jeton personnel (pgr_…, à créer sous **Accès API**) ou un JWT du tableau de bord. Limite : 120 requêtes/minute par jeton.",
+        "Chiffres agrégés de l'organisation pour des tableaux de bord externes – accessibles à tous les rôles, sans données personnelles. Accepte un jeton personnel (apr_…, à créer sous **Accès API**) ou un JWT du tableau de bord. Limite : 120 requêtes/minute par jeton.",
       query: {
         days: "integer 1–365 (30 par défaut) – période, aujourd'hui inclus",
       },

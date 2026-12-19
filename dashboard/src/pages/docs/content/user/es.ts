@@ -6,12 +6,12 @@ const es: UserDoc = {
       title: 'Primeros pasos',
       items: {
         what: {
-          heading: '¿Qué es Pastegate?',
-          text: 'Pastegate es una extensión de navegador que evita que datos sensibles (contraseñas, API keys, números de tarjeta de crédito, documentos personales) se peguen por error en sitios web externos. Funciona en segundo plano, analiza automáticamente el portapapeles en cada pegado y avisa al usuario antes de que se inserte nada.',
+          heading: '¿Qué es {product}?',
+          text: '{product} es una extensión de navegador que evita que datos sensibles (contraseñas, API keys, números de tarjeta de crédito, documentos personales) se peguen por error en sitios web externos. Funciona en segundo plano, analiza automáticamente el portapapeles en cada pegado y avisa al usuario antes de que se inserte nada.',
         },
         detection: {
           heading: '¿Cómo funciona la detección?',
-          text: 'Pastegate utiliza 100 patrones basados en reglas (expresiones regulares) que se ejecutan localmente en el navegador. Ningún texto en claro sale del equipo. Al servidor solo se envían metadatos anonimizados: regla y nivel de gravedad, la acción realizada, el dominio (p. ej. claude.ai) y un hash SHA-256 de la URL completa.',
+          text: '{product} utiliza 100 patrones basados en reglas (expresiones regulares) que se ejecutan localmente en el navegador. Ningún texto en claro sale del equipo. Al servidor solo se envían metadatos anonimizados: regla y nivel de gravedad, la acción realizada, el dominio (p. ej. claude.ai) y un hash SHA-256 de la URL completa.',
         },
         severity: {
           heading: 'Niveles de gravedad',
@@ -28,7 +28,7 @@ const es: UserDoc = {
       items: {
         install: {
           heading: 'Instalación',
-          text: "El instalador pide el dominio o la dirección IP y el modo TLS: certificado propio, Let's Encrypt, autofirmado o funcionamiento detrás de un proxy inverso o gateway (TLS termina allí; Pastegate solo sirve HTTP). Si Podman o Docker están disponibles, la aplicación y la base de datos se ejecutan como contenedores; si no, todo se instala directamente en el sistema.\n\nAl final muestra una **URL de configuración** y un **token de configuración**:\n1. Abra `https://<su-dominio>/setup` en el navegador\n2. Introduzca el token de configuración\n3. Cree la cuenta de administrador y la primera API key en el asistente de configuración\n\nTodas las opciones: `bash install.sh --help`",
+          text: "El instalador pide el dominio o la dirección IP y el modo TLS: certificado propio, Let's Encrypt, autofirmado o funcionamiento detrás de un proxy inverso o gateway (TLS termina allí; {product} solo sirve HTTP). Si Podman o Docker están disponibles, la aplicación y la base de datos se ejecutan como contenedores; si no, todo se instala directamente en el sistema.\n\nAl final muestra una **URL de configuración** y un **token de configuración**:\n1. Abra `https://<su-dominio>/setup` en el navegador\n2. Introduzca el token de configuración\n3. Cree la cuenta de administrador y la primera API key en el asistente de configuración\n\nTodas las opciones: `bash install.sh --help`",
           code: 'sudo bash install.sh',
         },
         org_language: {
@@ -92,7 +92,7 @@ const es: UserDoc = {
       items: {
         gdpr: {
           heading: 'Cumplimiento del RGPD',
-          text: 'Pastegate nunca almacena contenido pegado. Los hashes de dispositivo son valores HMAC-SHA256 con sal en el servidor y no pueden revertirse sin ella. La identidad del dispositivo (correo) se guarda solo cifrada con AES-GCM y únicamente itsec/infosec pueden leerla. Las URL se guardan como hash SHA-256; solo el dominio queda en texto claro para el triaje. Sin fragmentos.',
+          text: '{product} nunca almacena contenido pegado. Los hashes de dispositivo son valores HMAC-SHA256 con sal en el servidor y no pueden revertirse sin ella. La identidad del dispositivo (correo) se guarda solo cifrada con AES-GCM y únicamente itsec/infosec pueden leerla. Las URL se guardan como hash SHA-256; solo el dominio queda en texto claro para el triaje. Sin fragmentos.',
         },
         audit: {
           heading: 'Registro de auditoría',
@@ -104,7 +104,7 @@ const es: UserDoc = {
         },
         erasure: {
           heading: 'Derecho de supresión (art. 17 RGPD)',
-          text: 'Pastegate es un sistema de auditoría de seguridad. Los eventos se eliminan automáticamente al finalizar el periodo de conservación configurado (por defecto: 90 días). Los dispositivos cuya extensión no se ha comunicado en 30 días se eliminan por completo, con todos sus eventos y la identidad cifrada (`DEVICE_RETENTION_DAYS`, 0 = desactivado). La comprobación se ejecuta al iniciar y cada 6 horas. La eliminación manual inmediata de eventos individuales no está prevista de forma intencionada, ya que comprometería la integridad de la pista de auditoría.',
+          text: '{product} es un sistema de auditoría de seguridad. Los eventos se eliminan automáticamente al finalizar el periodo de conservación configurado (por defecto: 90 días). Los dispositivos cuya extensión no se ha comunicado en 30 días se eliminan por completo, con todos sus eventos y la identidad cifrada (`DEVICE_RETENTION_DAYS`, 0 = desactivado). La comprobación se ejecuta al iniciar y cada 6 horas. La eliminación manual inmediata de eventos individuales no está prevista de forma intencionada, ya que comprometería la integridad de la pista de auditoría.',
         },
       },
     },

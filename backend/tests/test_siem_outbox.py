@@ -143,8 +143,8 @@ def test_url_hash_is_opt_in(client, api_key, db, integration):
     integration('with', include_url_hash=True)
     _post(client, raw, _event())
     by_name = {db.get(SiemIntegration, r.integration_id).name: r.payload for r in _rows(db)}
-    assert 'url_hash' not in by_name['without']['pastegate']
-    assert by_name['with']['pastegate']['url_hash'] == 'f' * 64
+    assert 'url_hash' not in by_name['without']['antipastar']
+    assert by_name['with']['antipastar']['url_hash'] == 'f' * 64
 
 
 def test_identity_label_and_raw_device_id_never_reach_the_payload(client, api_key, db, integration):
@@ -171,7 +171,7 @@ def test_identity_label_and_raw_device_id_never_reach_the_payload(client, api_ke
             device.identity_enc.lower()[:16],
         ):
             assert needle not in text, needle
-        assert row.payload['pastegate']['device_hash'] == device.device_hash
+        assert row.payload['antipastar']['device_hash'] == device.device_hash
 
 
 def test_custom_rule_names_are_not_sent(client, api_key, db, integration):
@@ -180,7 +180,7 @@ def test_custom_rule_names_are_not_sent(client, api_key, db, integration):
     _post(client, raw, _event(rule='custom_1a2b3c4d'))
     payload = _rows(db)[0].payload
     assert payload['rule'] == {'id': 'custom_1a2b3c4d'}
-    assert payload['pastegate']['findings'] == [{'rule_id': 'custom_1a2b3c4d', 'severity': 'critical'}]
+    assert payload['antipastar']['findings'] == [{'rule_id': 'custom_1a2b3c4d', 'severity': 'critical'}]
 
 
 def test_event_and_outbox_are_one_transaction(api_key, db, integration, monkeypatch):
@@ -200,6 +200,28 @@ def test_event_and_outbox_are_one_transaction(api_key, db, integration, monkeypa
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(PasteEvent)) == 0
     assert _rows(db) == []
+
+
+def test_failing_device_update_is_not_reported_as_siem_error(api_key, db, integration, monkeypatch):
+    """N-1: the device update is flushed before enqueue(). A failure there is an
+    ingest error, not a SIEM queueing error inside enqueue's savepoint."""
+    raw, _ = api_key
+    integration()
+    with TestClient(app, raise_server_exceptions=False) as c:
+        _post(c, raw, _event())
+        device = db.scalar(select(Device))
+        device.event_count = 2**31 - 1  # the next event overflows the integer column
+        db.commit()
+
+        warnings = []
+        monkeypatch.setattr(siem_outbox.log, 'warning', lambda *a, **kw: warnings.append(kw.get('extra')))
+        body = {'device_id': 'device-uuid-1', 'events': [_event()]}
+        r = c.post('/api/v1/events/batch', json=body, headers={'X-API-Key': raw})
+    assert r.status_code == 500
+    assert warnings == []
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(PasteEvent)) == 1
+    assert len(_rows(db)) == 1
 
 
 # ── Ingest never fails because of the SIEM ────────────────────────
@@ -228,7 +250,7 @@ def test_database_error_while_queueing_keeps_the_events(client, api_key, db, int
     integration()
 
     def broken_enqueue(session, records):
-        session.execute(text('SELECT * FROM siem_outbox_missing'))
+        session.connection().execute(text('SELECT * FROM siem_outbox_missing'))
 
     monkeypatch.setattr(siem_outbox, '_enqueue', broken_enqueue)
     r = _post(client, raw, _event(), _event())
@@ -349,6 +371,54 @@ def test_cli_rotation_is_all_or_nothing(db, integration, monkeypatch, capsys):
     assert 'bad' in capsys.readouterr().err
     db.expire_all()
     assert good.secrets_enc == before
+
+
+def test_cli_rotation_stopping_in_one_org_keeps_the_others_and_says_so(db, integration, monkeypatch, capsys):
+    """Pass 2 commits per organisation: a failure there leaves the earlier
+    organisations re-encrypted and the rest unchanged, and both keys still
+    open every secret; running again finishes the rest."""
+    from tests.conftest import org_session
+    from tests.tenancy.conftest import add_org
+
+    first = integration('first')
+    credentials.set_secret(first, 'client_secret', 'one')
+    db.commit()
+    second_org = add_org('second')
+    with org_session(second_org) as other:
+        second = SiemIntegration(name='second', kind='syslog', config={'host': 'siem.example.org', 'port': 6514})
+        credentials.set_secret(second, 'client_secret', 'two')
+        other.add(second)
+        other.commit()
+        second_id = second.id
+    _set_keys(monkeypatch, KEY_NEW, previous=KEY_OLD)
+
+    real, calls = credentials.rotate, []
+
+    def failing_in_pass_2(integ):
+        calls.append(integ.name)
+        if calls.count('second') == 2:  # pass 1 saw it once
+            raise RuntimeError('connection lost')
+        return real(integ)
+
+    monkeypatch.setattr(credentials, 'rotate', failing_in_pass_2)
+    assert cli(['rotate-integrations-key']) == 1
+    err = capsys.readouterr().err
+    assert '1 secret(s) of 1 organisation(s) were re-encrypted and saved' in err
+    assert 'Both keys still open every secret' in err and 'Nothing was changed' not in err
+
+    def needs(org, integration_id) -> bool:
+        with org_session(org) as s:
+            integ = s.get(SiemIntegration, integration_id)
+            assert credentials.get_secret(integ, 'client_secret') in ('one', 'two')
+            return secretbox.needs_reencrypt(
+                integ.secrets_enc['client_secret'], credentials.secret_aad(integ.id, 'client_secret')
+            )
+
+    assert not needs(first.org_id, first.id) and needs(second_org, second_id)
+    monkeypatch.setattr(credentials, 'rotate', real)
+    assert cli(['rotate-integrations-key']) == 0
+    assert '1 secret(s) re-encrypted' in capsys.readouterr().out
+    assert not needs(second_org, second_id)
 
 
 def test_cli_rotation_is_audited_as_system(db, integration, monkeypatch, client, make_user, login):
