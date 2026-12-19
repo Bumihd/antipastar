@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════
-// Pastegate — custom-rules.js
+// Antipastar — custom-rules.js
 // Rule matching (built-in + organization rules from the server).
 // Loaded BEFORE content.js and included in background.js via importScripts
-// (pgDiagnose). No DOM/chrome access; testable in Node via module.exports
+// (apDiagnose). No DOM/chrome access; testable in Node via module.exports
 // (tests/detect.test.js).
 // ═══════════════════════════════════════════════════════
 

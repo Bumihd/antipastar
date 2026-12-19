@@ -49,7 +49,7 @@ def test_ingest_stores_hashed_device(client, api_key, db):
     assert db.scalar(select(func.count()).select_from(PasteEvent)) == 3
 
     device = db.scalar(select(Device))
-    assert device.device_hash == hash_device_id('device-uuid-1')
+    assert device.device_hash == hash_device_id(db, 'device-uuid-1')
     assert 'device-uuid-1' not in device.device_hash
 
 

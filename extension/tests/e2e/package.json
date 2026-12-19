@@ -1,5 +1,5 @@
 {
-  "name": "pastegate-extension-e2e",
+  "name": "antipastar-extension-e2e",
   "private": true,
   "type": "module",
   "scripts": {

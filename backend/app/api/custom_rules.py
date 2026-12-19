@@ -12,15 +12,15 @@ from sqlalchemy.orm import Session
 
 from app.core.custom_rules import CompiledRule, RuleError, compile_rule
 from app.core.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import require_user
 from app.core.i18n import _
-from app.models.models import AuditLog, CustomRule, Severity, User, UserRole
+from app.models.models import AuditLog, CustomRule, Severity, User
 
 router = APIRouter(prefix='/api/v1/admin/custom-rules', tags=['custom-rules'])
 
 MAX_CUSTOM_RULES = 200
 
-RequireRuleAdmin = Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec))
+RequireRuleAdmin = Depends(require_user('rules.manage'))
 
 
 # ── Schemas ───────────────────────────────────────────────────────

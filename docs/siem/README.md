@@ -1,6 +1,6 @@
 # SIEM integration
 
-Pastegate can forward every paste event it receives to a SIEM. This page covers what is
+Antipastar can forward every paste event it receives to a SIEM. This page covers what is
 sent, when it is sent, how delivery behaves when the SIEM is down, and what this means
 for security and privacy.
 
@@ -12,8 +12,14 @@ Other pages:
   syslog message
 - [wazuh.md](wazuh.md): setup for Wazuh (syslog or file with the Wazuh agent)
 - [sentinel.md](sentinel.md): setup for Microsoft Sentinel (Logs Ingestion API)
-- [sentinel/pastegate-sentinel.bicep](sentinel/pastegate-sentinel.bicep): custom table,
+- [sentinel/antipastar-sentinel.bicep](sentinel/antipastar-sentinel.bicep): custom table,
   data collection rule and role assignment for Sentinel
+
+The product was called Pastegate up to 0.2. Since 0.3 the field names and constants
+carry the new name (`antipastar.*`, `event.module` `antipastar`, syslog APP-NAME
+`antipastar`, Sentinel table `AntipastarEvents_CL`). The update renames queued documents
+and stored default values; SIEM rules and queries written for the old names have to be
+updated, see [docs/upgrade-antipastar.md](../upgrade-antipastar.md#what-changes-in-the-siem).
 
 ## What is sent and when
 
@@ -42,7 +48,7 @@ Filter of an integration:
 |---|---|
 | Actions | Only events with one of the selected actions (`allowed`, `blocked`, `blocked_hard`) are sent. |
 | Minimum severity | Only events whose highest finding reaches this severity (`low` < `medium` < `high` < `critical`) are sent. An event without findings counts as `low`. |
-| Include URL hash | Adds `pastegate.url_hash` (SHA-256 of the full URL). Off by default. When it is turned off, the hash is also removed from documents still waiting in the queue, at the latest when they are delivered. |
+| Include URL hash | Adds `antipastar.url_hash` (SHA-256 of the full URL). Off by default. When it is turned off, the hash is also removed from documents still waiting in the queue, at the latest when they are delivered. |
 
 Every integration receives schema major version `1`, the only one today; it cannot be
 changed yet. A new integration is disabled until you enable it.
@@ -52,7 +58,7 @@ changed yet. A new integration is disabled until you enable it.
 | Kind | Destination | Format on the wire | Batch size |
 |---|---|---|---|
 | `syslog` | Syslog receiver (Wazuh manager, rsyslog, syslog-ng, any SIEM collector) | RFC 5424 message, the document as compact JSON in MSG | 100 |
-| `file` | JSON Lines file on the Pastegate host, read by a local agent (for example the Wazuh agent) | One document per line, compact JSON, UTF-8 | 500 |
+| `file` | JSON Lines file on the Antipastar host, read by a local agent (for example the Wazuh agent) | One document per line, compact JSON, UTF-8 | 500 |
 | `sentinel` | Microsoft Sentinel through the Azure Monitor Logs Ingestion API | Flat row per event, JSON array, gzip | 500 (split into calls of at most 1 MB) |
 
 ### Syslog
@@ -64,7 +70,7 @@ changed yet. A new integration is disabled until you enable it.
     `low` → 5 (notice), no findings → 6 (info).
   - TIMESTAMP: the time the server received the event (`event.created`).
   - HOSTNAME: the configured host name, otherwise the host of `SERVER_URL`.
-  - APP-NAME: configurable, default `pastegate`.
+  - APP-NAME: configurable, default `antipastar`.
   - PROCID and STRUCTURED-DATA: always `-`.
   - MSGID: the action (`allowed`, `blocked`, `blocked_hard`).
   - MSG: the document as compact JSON. Non-ASCII characters are escaped as `\uXXXX`, so
@@ -72,8 +78,8 @@ changed yet. A new integration is disabled until you enable it.
 - Framing on TCP and TLS: `lf` (one message per line) or `octet` (octet counting,
   `<length> <message>`). Default: `octet` for TLS, `lf` for TCP.
 - UDP: one datagram per message, at most 2048 bytes. If a message is larger, findings
-  are removed from the end of `pastegate.findings` until it fits, and
-  `pastegate.findings_truncated: true` is added. A message that does not fit even
+  are removed from the end of `antipastar.findings` until it fits, and
+  `antipastar.findings_truncated: true` is added. A message that does not fit even
   without findings is not sent (the row becomes dead, see below).
 - TLS: TLS 1.2 or later. The server certificate and host name are always verified,
   against the configured CA certificate (PEM) or the system trust store. There is no
@@ -87,11 +93,11 @@ changed yet. A new integration is disabled until you enable it.
 
 ### File
 
-- Writes to `SIEM_FILE_DIR/<file name>` (default `/var/log/pastegate/events.jsonl`).
+- Writes to `SIEM_FILE_DIR/<file name>` (default `/var/log/antipastar/events.jsonl`).
   Only a plain file name ending in `.jsonl` can be configured, so no path outside this
   directory is possible. A symlink at the file name is refused.
 - New files are created with mode `0640`. On a native installation the directory is
-  the systemd `LogsDirectory` (`/var/log/pastegate`, mode `0750`, owned by the service
+  the systemd `LogsDirectory` (`/var/log/antipastar`, mode `0750`, owned by the service
   user); root, and so the Wazuh agent, can read it.
 - A batch counts as delivered once it is written and `fsync`ed.
 - All server processes append to the same file and hold an exclusive lock on it while
@@ -100,8 +106,8 @@ changed yet. A new integration is disabled until you enable it.
 - Rotation: before every batch the worker compares the file behind the path with the
   file it has open. If the file was renamed or removed, it opens the path again. Use
   rotation with `create`, never `copytruncate`. A native `install.sh` installs
-  `/etc/logrotate.d/pastegate` for `/var/log/pastegate/*.jsonl`. Container
-  installations write to `/var/log/pastegate` on the host (bind mount, owner UID 10001);
+  `/etc/logrotate.d/antipastar` for `/var/log/antipastar/*.jsonl`. Container
+  installations write to `/var/log/antipastar` on the host (bind mount, owner UID 10001);
   `install.sh` does not set up rotation there, so the file grows until you rotate it.
   Use the template in [wazuh.md](wazuh.md#rotation) with that owner in `su` and
   `create`.
@@ -139,7 +145,7 @@ a password.
 
 **Send test event** (itsec, infosec) queues a test document for an enabled integration;
 for a disabled one the API answers 409. The document is delivered like an event, has
-`event.dataset` `pastegate.test` and contains no real data, see
+`event.dataset` `antipastar.test` and contains no real data, see
 [schema.md](schema.md#test-documents). A running backoff pause of the integration ends,
 so the test is tried at once.
 
@@ -154,7 +160,7 @@ Server settings in `backend/.env`:
 | `SIEM_DELIVERED_RETENTION_HOURS` | `24` | How long delivered rows stay in the queue table. |
 | `SIEM_DEAD_RETENTION_DAYS` | `7` | How long dead rows stay in the queue table. |
 | `SIEM_MAX_BACKLOG` | `500000` | Bound on pending rows per integration. The cleanup (every 6 hours) drops the oldest rows above it; in between, the queue can grow beyond it. |
-| `SIEM_FILE_DIR` | `/var/log/pastegate` | Directory of the `file` transport. |
+| `SIEM_FILE_DIR` | `/var/log/antipastar` | Directory of the `file` transport. |
 
 ## Delivery semantics
 
@@ -171,7 +177,7 @@ Server settings in `backend/.env`:
   the lease ends. A process whose lease ran out can no longer change the rows.
 - Syslog has no delivery confirmation. Over TCP and TLS a message counts as delivered
   once it is written to the connection; if the receiver goes away at that moment,
-  messages in transit can be lost. Pastegate checks before every batch whether the
+  messages in transit can be lost. Antipastar checks before every batch whether the
   receiver closed the connection, and over TLS it waits briefly after the handshake for
   a rejection of the client certificate. Over UDP, loss is not detected at all. The
   file and Sentinel transports confirm every batch (`fsync`, HTTP 2xx).
@@ -244,7 +250,7 @@ Stored secrets of the integration are replaced by `[redacted]` in `last_error`.
 The server log (JSON) contains these warnings, each with an `event` field:
 `siem_delivery_failed`, `siem_destination_failed`, `siem_documents_rejected`,
 `siem_render_failed`, `siem_enqueue_failed`, `siem_backlog_dropped`,
-`siem_worker_failed`, `siem_cleanup_failed`. Alert on them if Pastegate's own log is
+`siem_worker_failed`, `siem_cleanup_failed`. Alert on them if Antipastar's own log is
 collected.
 
 ### Shutdown
@@ -264,7 +270,7 @@ after their 120-second lease (at least once).
 - Certificate fields (`tls_ca_pem`, `tls_client_cert_pem`) are not secret: every role
   that can view integrations can read them. A value that contains a private key is
   refused; the private key goes into the secret field `tls_client_key`.
-- The syslog host and the Sentinel endpoint are contacted from the Pastegate server.
+- The syslog host and the Sentinel endpoint are contacted from the Antipastar server.
   itsec and infosec can point a syslog integration at any host and port the server can
   reach, including internal addresses. If that matters, restrict outgoing connections
   of the server with a firewall. The Sentinel endpoint is limited to Azure Monitor
@@ -278,13 +284,15 @@ Key rotation:
 1. In `backend/.env`, move the current value of `INTEGRATIONS_KEY` to
    `INTEGRATIONS_KEY_PREVIOUS` and set a new `INTEGRATIONS_KEY`
    (`openssl rand -hex 32`).
-2. Restart the service (native: `sudo systemctl restart pastegate`; container: recreate
-   the app container in `/opt/pastegate`, for example
-   `sudo podman compose up -d --force-recreate app`, so it reads the new `.env`).
+2. Restart the service (native: `sudo systemctl restart antipastar`; container: recreate
+   the app container in `/opt/antipastar`, for example
+   `sudo podman compose -p <project> -f compose.yml up -d --force-recreate app`, so it
+   reads the new `.env`). `<project>` is the name in the `# compose-project:` line of
+   `compose.yml`: `antipastar`, or `pastegate` for an installation made before the rename.
 3. Re-encrypt the stored secrets with `python -m app.cli rotate-integrations-key`:
    - native:
-     `sudo -u pastegate sh -c 'cd /opt/pastegate/backend && exec /opt/pastegate/venv/bin/python -m app.cli rotate-integrations-key'`
-   - container: `sudo podman compose exec app python -m app.cli rotate-integrations-key`
+     `sudo -u antipastar sh -c 'cd /opt/antipastar/backend && exec /opt/antipastar/venv/bin/python -m app.cli rotate-integrations-key'`
+   - container: `sudo podman compose -p <project> -f compose.yml exec app python -m app.cli rotate-integrations-key`
      (or `docker compose`)
 
    Add `--dry-run` to see first how many secrets would change. The command changes all
@@ -302,10 +310,10 @@ What a document contains:
 | Time the server received the event | `event.created` | |
 | Action | `event.action` | `allowed`, `blocked`, `blocked_hard` |
 | Website domain | `url.domain` | Host name only, no path or query |
-| Device hash | `pastegate.device_hash` | HMAC-SHA256 of the random device ID with `HMAC_SALT` |
-| Rule IDs and severities of the findings | `pastegate.findings`, `rule.id`, `pastegate.severity`, `event.severity` | Custom rules appear as `custom_<8 hex characters>` |
-| URL hash (only if enabled per integration) | `pastegate.url_hash` | SHA-256 of the full URL |
-| Pastegate server name and version | `observer.*` | |
+| Device hash | `antipastar.device_hash` | HMAC-SHA256 of the random device ID with `HMAC_SALT` |
+| Rule IDs and severities of the findings | `antipastar.findings`, `rule.id`, `antipastar.severity`, `event.severity` | Custom rules appear as `custom_<8 hex characters>` |
+| URL hash (only if enabled per integration) | `antipastar.url_hash` | SHA-256 of the full URL |
+| Antipastar server name and version | `observer.*` | |
 
 Never sent: the pasted content or any part of a match, the device identity (e-mail or
 `user_identity`), the device label set in the dashboard, names and descriptions of
@@ -315,7 +323,7 @@ mistake.
 
 The device hash is pseudonymous: the SIEM cannot turn it into a person. It is stable,
 though: all events of one browser profile carry the same hash, so the SIEM can
-correlate them, and anyone who can reveal identities in Pastegate (roles itsec and
+correlate them, and anyone who can reveal identities in Antipastar (roles itsec and
 infosec, audited as `identity_viewed`) can link a hash to a person. The URL hash
 can be matched against known URLs. Treat the SIEM as a recipient of pseudonymous
 personal data and include it in the data protection impact assessment (DPIA), with its

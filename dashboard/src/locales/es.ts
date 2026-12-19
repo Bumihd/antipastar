@@ -11,7 +11,7 @@ const es: Messages = {
   audit_actor_system: 'Sistema',
   apiaccess_h1: 'Acceso API',
   apiaccess_intro:
-    'Lleva las cifras de Pastegate a tus propios paneles: Grafana, Jira, Power BI o scripts. Crea un token personal y envíalo como cabecera Bearer.',
+    'Lleva las cifras de {product} a tus propios paneles: Grafana, Jira, Power BI o scripts. Crea un token personal y envíalo como cabecera Bearer.',
   apiaccess_docs_link: 'Documentación de la API →',
   apiaccess_copy: 'Copiar',
   apiaccess_new_h2: 'Nuevo token',
@@ -59,13 +59,13 @@ const es: Messages = {
   assign_note_placeholder: 'Nota (opcional, p. ej. portátil de ventas)',
   assign_dev_events: '{count} eventos',
   assign_no_devices:
-    'Aún no hay dispositivos registrados. Los dispositivos se registran automáticamente en cuanto la extensión Pastegate envía su primer evento.',
+    'Aún no hay dispositivos registrados. Los dispositivos se registran automáticamente en cuanto la extensión {product} envía su primer evento.',
   assign_no_viewers:
     'No hay cuentas de lector disponibles. Cree primero una cuenta con el rol «viewer» en Usuarios -> Crear usuario.',
   settings_enabled: 'Activado',
   settings_disabled: 'Desactivado',
   settings_azure_rolemap:
-    'Asignación de roles: los grupos de Azure AD se asignan automáticamente a los roles de Pastegate. Nombres de grupo:',
+    'Asignación de roles: los grupos de Azure AD se asignan automáticamente a los roles de {product}. Nombres de grupo:',
   settings_ldap_rolemap_pre: 'Asignación de roles mediante grupos de AD:',
   settings_ldap_rolemap_post: 'etc. La pertenencia se comprueba al iniciar sesión.',
   settings_ldap_phase2:
@@ -88,6 +88,7 @@ const es: Messages = {
   nav_2fa: 'Configurar 2FA',
   nav_assignments: 'Asignación de dispositivos',
   nav_logout: 'Cerrar sesión',
+  credit_by: 'por',
   sec_overview: 'Resumen',
   sec_security: 'Seguridad',
   sec_reporting: 'Informes',
@@ -281,7 +282,7 @@ const es: Messages = {
   build_key_recommendation: 'Recomendación: una clave propia por departamento o grupo de despliegue.',
   build_server_url: 'URL del servidor',
   build_url_mode_auto: 'Automática (desde .env, con detección automática de HTTPS)',
-  build_url_mode_https_domain: 'HTTPS + dominio (p. ej. https://pastegate.company.com)',
+  build_url_mode_https_domain: 'HTTPS + dominio (p. ej. https://antipastar.company.com)',
   build_url_mode_http_domain: 'HTTP + dominio (¡solo para pruebas internas!)',
   build_url_mode_https_ip: 'HTTPS + dirección IP (con certificado autofirmado)',
   build_url_mode_http_ip: 'HTTP + dirección IP (p. ej. http://10.0.0.10)',
@@ -323,7 +324,7 @@ const es: Messages = {
   assign_empty: 'No hay asignaciones.',
   devices_empty: 'Aún no hay dispositivos registrados.',
   twofa_compatible: 'Compatible con',
-  viewer_intro: 'Pastegate protege sus datos.',
+  viewer_intro: '{product} protege sus datos.',
   viewer_all_clear: 'Todo en orden',
   assign_err_pick_both: 'Seleccione un usuario y un dispositivo.',
   settings_section_data: 'Conservación de datos',
@@ -336,7 +337,7 @@ const es: Messages = {
     'Cuando intenta pegar información confidencial (contraseñas, claves de API, números de tarjeta de crédito) en un sitio web, se detecta y se le advierte. Estos eventos se registran aquí y solo usted puede verlos.',
   viewer_stat_total: 'Eventos totales',
   viewer_recent: 'Eventos recientes',
-  viewer_no_events: 'No hay eventos: Pastegate está activo y le protege.',
+  viewer_no_events: 'No hay eventos: {product} está activo y le protege.',
   viewer_unknown_rule: 'Regla desconocida',
   status_ignored: 'Ignorado',
   status_blocked: 'Bloqueado',
@@ -355,7 +356,7 @@ const es: Messages = {
   setup_subtitle: 'Cree la primera cuenta de administrador y configure la conexión de la extensión.',
   setup_step_token: 'Token de configuración',
   setup_token_hint:
-    'El token se mostró en el terminal al final de la instalación (archivo /var/lib/pastegate/SETUP_TOKEN).',
+    'El token se mostró en el terminal al final de la instalación (archivo /var/lib/antipastar/SETUP_TOKEN).',
   setup_token_label: 'SETUP_TOKEN',
   setup_step_admin: 'Crear cuenta de administrador',
   setup_username: 'Nombre de usuario',
@@ -589,7 +590,7 @@ const es: Messages = {
   siem_delete_confirm:
     '¿Eliminar la integración «{name}»? Su cola se elimina con ella: {n} documentos en cola se descartan y nunca se entregan.',
   siem_test_queued:
-    'Evento de prueba para «{name}» en cola; se entrega en unos segundos. Busque en el SIEM el dataset pastegate.test.',
+    'Evento de prueba para «{name}» en cola; se entrega en unos segundos. Busque en el SIEM el dataset antipastar.test.',
   siem_paused_until: 'En pausa tras entregas fallidas hasta {time}',
   siem_failures: '{n} entregas fallidas seguidas',
   siem_insecure: 'Sin cifrar (TCP/UDP): los eventos se envían en texto claro',
@@ -666,9 +667,21 @@ const es: Messages = {
   siem_hint_tls_server_name: 'Nombre que se comprueba en el certificado del servidor. Vacío: el host.',
   siem_hint_tls_client_cert_pem: 'Para TLS mutuo. Requiere la clave privada de abajo.',
   siem_hint_filename:
-    'Un nombre de archivo simple terminado en .jsonl, escrito en SIEM_FILE_DIR del servidor (por defecto /var/log/pastegate).',
+    'Un nombre de archivo simple terminado en .jsonl, escrito en SIEM_FILE_DIR del servidor (por defecto /var/log/antipastar).',
   siem_hint_endpoint:
     'Endpoint de ingesta de registros del data collection endpoint o de la regla, https://<host> sin ruta.',
+  login_org_choose: 'Elija una organización',
+  login_btn_org: 'Continuar',
+  org_switch_label: 'Organización',
+  org_switch_failed: 'No se pudo cambiar de organización.',
+  users_single_admin:
+    'Esta organización tiene un solo administrador. Asigne el rol de administrador a una segunda persona para que nadie quede bloqueado.',
+  assign_expires: 'caduca el {date}',
+  viewer_empty_title: 'Todavía no tiene dispositivos asignados',
+  viewer_empty_body:
+    'Sus eventos aparecerán aquí cuando un administrador asigne su dispositivo a su cuenta. Consulte a su equipo de seguridad informática si esperaba ver datos.',
+  setup_org_name: 'Nombre de la organización (opcional)',
+  setup_org_name_hint: 'Se muestra en el panel. Puede mantener el nombre actual.',
 }
 
 export default es

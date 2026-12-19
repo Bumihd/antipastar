@@ -23,7 +23,7 @@ export function Logo({ size = 15 }: { size?: number }) {
     >
       <LogoMark size={Math.round(size * 1.35)} />
       <span>
-        Paste<span style={{ color: 'var(--accent)' }}>gate</span>
+        Anti<span style={{ color: 'var(--accent)' }}>pastar</span>
       </span>
     </span>
   )

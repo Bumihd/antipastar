@@ -18,7 +18,7 @@ labels: bug
 1.
 2.
 
-**Logs** (for example `journalctl -u pastegate -n 100`, or the browser console)
+**Logs** (for example `journalctl -u antipastar -n 100`, or the browser console)
 
 Do not post real passwords, API keys or personal data.
 

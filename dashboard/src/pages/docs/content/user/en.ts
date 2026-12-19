@@ -6,12 +6,12 @@ const en: UserDoc = {
       title: 'Getting started',
       items: {
         what: {
-          heading: 'What is Pastegate?',
-          text: 'Pastegate is a browser extension that prevents sensitive data (passwords, API keys, credit card numbers, personal documents) from being pasted into external websites by accident. It runs in the background, checks the clipboard automatically on every paste and warns the user before anything is inserted.',
+          heading: 'What is {product}?',
+          text: '{product} is a browser extension that prevents sensitive data (passwords, API keys, credit card numbers, personal documents) from being pasted into external websites by accident. It runs in the background, checks the clipboard automatically on every paste and warns the user before anything is inserted.',
         },
         detection: {
           heading: 'How does detection work?',
-          text: 'Pastegate uses 100 rule-based patterns (regular expressions) that run locally in the browser. No clear text ever leaves the client. Only anonymised metadata is reported to the server: rule and severity, the action taken, the domain (e.g. claude.ai) and a SHA-256 hash of the full URL.',
+          text: '{product} uses 100 rule-based patterns (regular expressions) that run locally in the browser. No clear text ever leaves the client. Only anonymised metadata is reported to the server: rule and severity, the action taken, the domain (e.g. claude.ai) and a SHA-256 hash of the full URL.',
         },
         severity: {
           heading: 'Severity levels',
@@ -28,7 +28,7 @@ const en: UserDoc = {
       items: {
         install: {
           heading: 'Installation',
-          text: "The installer asks for your domain or IP address and the TLS mode: your own certificate, Let's Encrypt, self-signed, or running behind a reverse proxy or gateway (TLS terminates there; Pastegate itself serves HTTP only). If Podman or Docker is available, the app and the database run as containers; otherwise everything is installed directly on the system.\n\nAt the end it shows a **setup URL** and a **setup token**:\n1. Open `https://<your-domain>/setup` in your browser\n2. Enter the setup token\n3. Create the admin account and the first API key in the setup wizard\n\nAll options: `bash install.sh --help`",
+          text: "The installer asks for your domain or IP address and the TLS mode: your own certificate, Let's Encrypt, self-signed, or running behind a reverse proxy or gateway (TLS terminates there; {product} itself serves HTTP only). If Podman or Docker is available, the app and the database run as containers; otherwise everything is installed directly on the system.\n\nAt the end it shows a **setup URL** and a **setup token**:\n1. Open `https://<your-domain>/setup` in your browser\n2. Enter the setup token\n3. Create the admin account and the first API key in the setup wizard\n\nAll options: `bash install.sh --help`",
           code: 'sudo bash install.sh',
         },
         org_language: {
@@ -92,7 +92,7 @@ const en: UserDoc = {
       items: {
         gdpr: {
           heading: 'GDPR compliance',
-          text: 'Pastegate never stores pasted content. Device hashes are HMAC-SHA256 values with a server-side salt and cannot be reversed without it. The device identity (e-mail) is stored AES-GCM-encrypted only and is readable by itsec/infosec alone. URLs are stored as SHA-256 hashes; only the domain stays in clear text for triage. No snippets.',
+          text: '{product} never stores pasted content. Device hashes are HMAC-SHA256 values with a server-side salt and cannot be reversed without it. The device identity (e-mail) is stored AES-GCM-encrypted only and is readable by itsec/infosec alone. URLs are stored as SHA-256 hashes; only the domain stays in clear text for triage. No snippets.',
         },
         audit: {
           heading: 'Audit log',
@@ -104,7 +104,7 @@ const en: UserDoc = {
         },
         erasure: {
           heading: 'Right to erasure (Art. 17 GDPR)',
-          text: 'Pastegate is a security audit system. Events are deleted automatically after the configured retention period (default: 90 days). Devices whose extension has not reported for 30 days are removed completely, including all events and the encrypted identity (`DEVICE_RETENTION_DAYS`, 0 = off). The check runs at startup and every 6 hours. Immediate manual deletion of individual events is intentionally not supported, as it would compromise the integrity of the audit trail.',
+          text: '{product} is a security audit system. Events are deleted automatically after the configured retention period (default: 90 days). Devices whose extension has not reported for 30 days are removed completely, including all events and the encrypted identity (`DEVICE_RETENTION_DAYS`, 0 = off). The check runs at startup and every 6 hours. Immediate manual deletion of individual events is intentionally not supported, as it would compromise the integrity of the audit trail.',
         },
       },
     },

@@ -23,11 +23,12 @@ class _Attr:
 
 class _Entry:
     entry_dn = 'CN=Erika Muster,OU=Staff,DC=example,DC=com'
+    groups = ['CN=antipastar-itsec,OU=Groups,DC=example,DC=com']
 
     def __init__(self):
         self._attrs = {
             'mail': _Attr('erika@example.com'),
-            'memberOf': _Attr(['CN=pastegate-itsec,OU=Groups,DC=example,DC=com']),
+            'memberOf': _Attr(list(self.groups)),
         }
 
     def __contains__(self, name):
@@ -102,3 +103,37 @@ def test_ldap_wrong_password_creates_nothing(client, db, ldap):
     r = client.post('/api/v1/auth/ldap/login', json={'username': 'erika', 'password': 'wrong'})
     assert r.status_code == 401
     assert db.scalar(select(User).where(User.username == 'erika')) is None
+
+
+# ── Role groups: antipastar-<role>, and pastegate-<role> of the former name ──
+
+
+@pytest.mark.parametrize(
+    'group,role',
+    [
+        ('antipastar-infosec', 'infosec'),
+        ('pastegate-infosec', 'infosec'),
+        ('antipastar-dataprivacy', 'dataprivacy'),
+        ('pastegate-admin', 'admin'),
+        ('other-admin', 'viewer'),
+    ],
+)
+def test_ldap_role_from_new_and_legacy_group_names(client, ldap, monkeypatch, group, role):
+    monkeypatch.setattr(_Entry, 'groups', [f'CN={group},OU=Groups,DC=example,DC=com'])
+    ldap()
+    r = client.post('/api/v1/auth/ldap/login', json={'username': 'erika', 'password': 'secret'})
+    assert r.status_code == 200, r.text
+    assert r.json()['role'] == role
+
+
+@pytest.mark.parametrize('prefix', ['antipastar-', 'pastegate-'])
+def test_azure_role_groups_with_both_prefixes(prefix):
+    names = ['Staff', f'{prefix}management', 'antipastar-unknown']
+    assert sso._role_group_names(names) == [f'{prefix}management', 'antipastar-unknown']
+    assert sso._azure_role_from_groups(sso._role_group_names(names)).value == 'management'
+
+
+def test_azure_first_role_group_wins_across_prefixes():
+    assert sso._azure_role_from_groups(['pastegate-admin', 'antipastar-itsec']).value == 'admin'
+    assert sso._azure_role_from_groups(['antipastar-itsec', 'pastegate-admin']).value == 'itsec'
+    assert sso._azure_role_from_groups([]).value == 'viewer'

@@ -1,7 +1,14 @@
 # app/core/migrations.py
 # Alembic is the only source of the schema. The app no longer runs create_all()
 # at startup; the schema is brought to head by `python -m app.cli migrate`
-# (container start, installer) or `alembic upgrade head`.
+# (installer, before the app starts) or `alembic upgrade head`.
+#
+# After Alembic, migrate() gives every organisation without one its data key
+# (app/core/keys.py); the application does not start without them.
+#
+# Migrations log in as the owner: MIGRATION_DATABASE_URL, or DATABASE_URL when
+# it is not set (development with one login). The application's own engine
+# (app.core.database) is never used here.
 #
 # Unstamped databases: container installations before 0.1.0-alpha.4 never ran
 # Alembic – their schema came from create_all() of whatever version was running.
@@ -14,12 +21,13 @@ import time
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect
-from sqlalchemy.engine import Connection
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
 
 from alembic import command
-from app.core.database import engine
+from app.core.config import explicit_driver, get_settings
 
 _ALEMBIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'alembic')
 
@@ -31,13 +39,42 @@ def _has_column(conn: Connection, table: str, column: str) -> bool:
 
 # Migrations that cannot run twice (add_column, create_table without
 # if_not_exists), in order, each with a check whether its change is present.
-# All other migrations are idempotent and may simply run again.
+# All other migrations up to 0012 are idempotent and may simply run again.
+# Unstamped schemas date from before 0010, so the adoption never re-runs the
+# tenancy revisions (0013 and 0015 are not idempotent; 0014 is).
 _NON_IDEMPOTENT = [
     ('0004_event_host', lambda c: _has_column(c, 'paste_events', 'host')),
     ('0005_shared_state', lambda c: _has_column(c, 'users', 'totp_failed_attempts')),
     ('0008_device_identity', lambda c: _has_column(c, 'devices', 'identity_enc')),
     ('0009_access_tokens', lambda c: inspect(c).has_table('access_tokens')),
 ]
+
+
+_engine: Engine | None = None
+_url: str | None = None
+
+
+def use_migration_url(url: str) -> None:
+    """Owner login for this process only (`app.cli migrate --url-stdin`): kept in
+    memory, never written to os.environ, where other processes of the same user
+    could read it from /proc/<pid>/environ."""
+    global _url, _engine
+    _url = explicit_driver(url)
+    _engine = None
+
+
+def migration_url() -> str:
+    """The owner login: set by use_migration_url, else MIGRATION_DATABASE_URL,
+    else DATABASE_URL."""
+    return _url or get_settings().migration_url
+
+
+def migration_engine() -> Engine:
+    """Engine of the migrating (owner) login, created on first use."""
+    global _engine
+    if _engine is None:
+        _engine = create_engine(migration_url(), poolclass=NullPool)
+    return _engine
 
 
 def alembic_config() -> Config:
@@ -52,7 +89,7 @@ def head_revision() -> str:
 
 
 def current_revision() -> str | None:
-    with engine.connect() as conn:
+    with migration_engine().connect() as conn:
         return MigrationContext.configure(conn).get_current_revision()
 
 
@@ -71,7 +108,7 @@ def detect_revision(conn: Connection) -> str:
 def adopt_unstamped() -> str | None:
     """Stamp an unstamped database that already has tables. Returns the stamped
     revision, or None if nothing was to do (stamped already, or empty)."""
-    with engine.connect() as conn:
+    with migration_engine().connect() as conn:
         if MigrationContext.configure(conn).get_current_revision() is not None:
             return None
         if not set(inspect(conn).get_table_names()) - {'alembic_version'}:
@@ -81,19 +118,31 @@ def adopt_unstamped() -> str | None:
     return revision
 
 
-def migrate(wait_seconds: int = 60) -> tuple[str | None, str]:
-    """Adopt an unstamped schema if needed, then upgrade to head. Waits for the
-    database (container start: the DB container may still be starting).
-    Returns (adopted revision or None, revision before the upgrade)."""
+def migrate(wait_seconds: int = 60) -> tuple[str | None, str, list]:
+    """Adopt an unstamped schema if needed, upgrade to head, then the data keys
+    (app.core.keys.ensure_org_keys: needs DATA_KEK, so it is no Alembic
+    revision). Waits for the database (container start: the DB container may
+    still be starting). DATA_KEK is checked before anything is changed: when it
+    is missing, invalid or does not open the data keys already stored,
+    KeyConfigError is raised and the database stays as it was.
+    Returns (adopted revision or None, revision before the upgrade,
+    organisations that got a data key)."""
+    from app.core import keys
+
+    keys.provider()  # DATA_KEK set and valid
     deadline = time.monotonic() + wait_seconds
     while True:
         try:
-            adopted = adopt_unstamped()
+            with migration_engine().begin() as conn:
+                keys.verify_stored_keys(conn)
             break
         except OperationalError:
             if time.monotonic() >= deadline:
                 raise
             time.sleep(2)
+    adopted = adopt_unstamped()
     before = current_revision()
     command.upgrade(alembic_config(), 'head')
-    return adopted, before
+    with migration_engine().begin() as conn:
+        created = keys.ensure_org_keys(conn)
+    return adopted, before, created

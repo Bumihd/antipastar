@@ -67,7 +67,7 @@ export default function ApiAccess() {
   }
 
   const base = `${window.location.origin}/api/v1`
-  const example = `curl -H "Authorization: Bearer ${newToken || 'pgr_…'}" \\\n  ${base}/data/stats?days=30`
+  const example = `curl -H "Authorization: Bearer ${newToken || 'apr_…'}" \\\n  ${base}/data/stats?days=30`
   const active = tokens.filter(tok => tok.is_active)
 
   return (

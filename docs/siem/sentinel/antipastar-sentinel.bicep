@@ -1,34 +1,34 @@
-// Pastegate → Microsoft Sentinel (Azure Monitor Logs Ingestion API)
+// Antipastar → Microsoft Sentinel (Azure Monitor Logs Ingestion API)
 //
 // Creates in the resource group of an existing Log Analytics workspace:
-//   - custom table PastegateEvents_CL (schema 1.x, see docs/siem/README.md)
+//   - custom table AntipastarEvents_CL (schema 1.x, see docs/siem/README.md)
 //   - data collection rule (kind Direct: has its own logs ingestion endpoint,
 //     no separate data collection endpoint needed)
-//   - role "Monitoring Metrics Publisher" on the DCR for Pastegate's app registration
+//   - role "Monitoring Metrics Publisher" on the DCR for Antipastar's app registration
 //
 // Prerequisite: an app registration (Entra ID) with a client secret. Pass the
 // object ID of its service principal (Enterprise applications → Object ID),
 // not the application (client) ID.
 //
 //   az deployment group create -g <resource group> \
-//     --template-file pastegate-sentinel.bicep \
+//     --template-file antipastar-sentinel.bicep \
 //     --parameters workspaceName=<workspace> principalId=<service principal object id>
 //
-// The outputs are the values to enter in Pastegate (Integrations → Sentinel).
+// The outputs are the values to enter in Antipastar (Integrations → Sentinel).
 // Column names and types must match backend/app/siem/schema.py: to_sentinel
 // (checked by backend/tests/test_siem_sentinel.py).
 
 @description('Name of the existing Log Analytics workspace (with Sentinel enabled)')
 param workspaceName string
 
-@description('Object ID of the service principal of Pastegate\'s app registration')
+@description('Object ID of the service principal of Antipastar\'s app registration')
 param principalId string
 
 param location string = resourceGroup().location
-param dcrName string = 'dcr-pastegate'
+param dcrName string = 'dcr-antipastar'
 
-var streamName = 'Custom-PastegateEvents'
-var tableName = 'PastegateEvents_CL'
+var streamName = 'Custom-AntipastarEvents'
+var tableName = 'AntipastarEvents_CL'
 // Monitoring Metrics Publisher (built-in role)
 var publisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 
@@ -45,7 +45,7 @@ var columns = [
   { name: 'UrlHash', type: 'string' }
   { name: 'Findings', type: 'dynamic' }
   { name: 'ReceivedAt', type: 'datetime' }
-  { name: 'PastegateVersion', type: 'string' }
+  { name: 'AntipastarVersion', type: 'string' }
 ]
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2022-10-01' existing = {

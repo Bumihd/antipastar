@@ -17,12 +17,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXT_SRC = path.resolve(HERE, '../..');
 const TESTS_DIR = path.resolve(HERE, '..');
 const SECRET = 'AKIAIOSFODNN7EXAMPLE';
-// The shipped translations (locales/*.js register themselves on globalThis.PG_LOCALES)
+// The shipped translations (locales/*.js register themselves on globalThis.AP_LOCALES)
 {
   const require = createRequire(import.meta.url);
   for (const f of fs.readdirSync(path.join(EXT_SRC, 'locales'))) require(path.join(EXT_SRC, 'locales', f));
 }
-const LOCALES = globalThis.PG_LOCALES;
+const LOCALES = globalThis.AP_LOCALES;
 const FIELDS = [
   'ed-input',
   'ed-textarea',
@@ -71,7 +71,7 @@ const pmBundle = (
   })
 ).outputFiles[0].text;
 
-// Mock of the Pastegate server (/config and event ingest) for the reporting tests
+// Mock of the Antipastar server (/config and event ingest) for the reporting tests
 let serverConfig = { domain_rules: [], custom_rules: [] };
 const receivedEvents = [];
 
@@ -182,7 +182,7 @@ try {
   // The overlay lives in a closed shadow root: page scripts and selectors cannot
   // reach its buttons. Tests drive it by keyboard like a user would:
   // focus starts on "Block", Tab moves to "Paste anyway", Enter activates.
-  const OVERLAY = 'pastegate-overlay';
+  const OVERLAY = 'antipastar-overlay';
   const overlayShown = async () => {
     try {
       await page.waitForSelector(OVERLAY, { timeout: 3000, state: 'attached' });
@@ -236,12 +236,12 @@ try {
   console.log('Overlay isolation');
   await paste('#ed-textarea', SECRET);
   const reachable = await page.evaluate(() => {
-    const h = document.querySelector('pastegate-overlay');
+    const h = document.querySelector('antipastar-overlay');
     return !!(h && (h.shadowRoot || document.querySelector('button')));
   });
   check('Page cannot reach the overlay buttons', !reachable);
   await block();
-  check('Overlay closed after Block', (await page.$('pastegate-overlay')) === null);
+  check('Overlay closed after Block', (await page.$('antipastar-overlay')) === null);
 
   console.log('Iframe');
   await page.goto(`${base}/iframe.html`);
@@ -253,7 +253,7 @@ try {
   let frameShown = false;
   for (const f of page.frames()) {
     try {
-      await f.waitForSelector('pastegate-overlay', { timeout: 1500, state: 'attached' });
+      await f.waitForSelector('antipastar-overlay', { timeout: 1500, state: 'attached' });
       frameShown = true;
       break;
     } catch {
@@ -309,7 +309,7 @@ try {
   let sbShown = false;
   for (const f of page.frames()) {
     try {
-      await f.waitForSelector('pastegate-overlay', { timeout: 1500, state: 'attached' });
+      await f.waitForSelector('antipastar-overlay', { timeout: 1500, state: 'attached' });
       sbShown = true;
       break;
     } catch {
@@ -327,7 +327,7 @@ try {
 
   // A local "always off" exception of the page is not inherited by an opaque frame either
   await sw0.evaluate(async () =>
-    chrome.storage.sync.set({ pg_prefs: { sites: { '127.0.0.1': 0 }, off_categories: [], min_severity: 'low' } }),
+    chrome.storage.sync.set({ ap_prefs: { sites: { '127.0.0.1': 0 }, off_categories: [], min_severity: 'low' } }),
   );
   await page.reload();
   await page.waitForTimeout(800);
@@ -337,7 +337,7 @@ try {
   let sbExcShown = false;
   for (const f of page.frames()) {
     try {
-      await f.waitForSelector('pastegate-overlay', { timeout: 1500, state: 'attached' });
+      await f.waitForSelector('antipastar-overlay', { timeout: 1500, state: 'attached' });
       sbExcShown = true;
       break;
     } catch {
@@ -347,7 +347,7 @@ try {
   if (sbExcShown) await block();
   check('Local exception is not inherited by a sandboxed frame', sbExcShown);
   await sw0.evaluate(async () =>
-    chrome.storage.sync.set({ pg_prefs: { sites: {}, off_categories: [], min_severity: 'low' } }),
+    chrome.storage.sync.set({ ap_prefs: { sites: {}, off_categories: [], min_severity: 'low' } }),
   );
 
   console.log('Shadow DOM input');
@@ -461,18 +461,81 @@ try {
   const identityMode = () => sw.evaluate(async () => (await getIdentitySetting()).mode);
   check('No identity by default', (await identityMode()) === 'off');
   await sw.evaluate(() => {
-    globalThis.PASTEGATE_CONFIG = { report_identity: true };
+    globalThis.ANTIPASTAR_CONFIG = { report_identity: true };
   });
   check('Dashboard build with report_identity asks for the profile e-mail', (await identityMode()) === 'profile');
+  // config.js of a build from before the rename (PASTEGATE_CONFIG); the new name wins
   await sw.evaluate(() => {
+    delete globalThis.ANTIPASTAR_CONFIG;
+    globalThis.PASTEGATE_CONFIG = { report_identity: true };
+  });
+  check('Old dashboard build (PASTEGATE_CONFIG) is still read', (await identityMode()) === 'profile');
+  await sw.evaluate(() => {
+    globalThis.ANTIPASTAR_CONFIG = { report_identity: false };
+  });
+  check('ANTIPASTAR_CONFIG wins over PASTEGATE_CONFIG', (await identityMode()) === 'off');
+  await sw.evaluate(() => {
+    delete globalThis.ANTIPASTAR_CONFIG;
     delete globalThis.PASTEGATE_CONFIG;
   });
+
+  console.log('Storage keys from before the rename');
+  {
+    const saved = await sw.evaluate(async () => ({
+      local: await chrome.storage.local.get(['ap_policy', 'ap_history']),
+      sync: await chrome.storage.sync.get('ap_prefs'),
+    }));
+    const oldPrefs = { sites: { 'old.example': 0 }, off_categories: ['personal'], min_severity: 'high' };
+    const oldPolicy = saved.local.ap_policy || { mode: 'standalone', enforce: false, allow_bypass: true };
+    const oldHistory = [
+      { ts: 1, host: 'old.example', action: 'blocked', rules: [{ id: 'jwt_token', severity: 'high' }] },
+    ];
+    const migrated = await sw.evaluate(
+      async ({ oldPrefs, oldHistory, oldPolicy }) => {
+        await chrome.storage.local.remove(['ap_policy', 'ap_history']);
+        await chrome.storage.sync.remove('ap_prefs');
+        await chrome.storage.local.set({ pg_policy: oldPolicy, pg_history: oldHistory });
+        await chrome.storage.sync.set({ pg_prefs: oldPrefs });
+        await migrateLegacyStorage({ sync: chrome.storage.sync, local: chrome.storage.local });
+        return {
+          local: await chrome.storage.local.get(['ap_policy', 'ap_history', 'pg_policy', 'pg_history']),
+          sync: await chrome.storage.sync.get(['ap_prefs', 'pg_prefs']),
+        };
+      },
+      { oldPrefs, oldHistory, oldPolicy },
+    );
+    // chrome.storage returns object keys sorted: compare independent of key order
+    const canon = v =>
+      JSON.stringify(v, (k, x) =>
+        x && typeof x === 'object' && !Array.isArray(x)
+          ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+          : x,
+      );
+    const same = (a, b) => a !== undefined && canon(a) === canon(b);
+    check(
+      'Old storage keys are moved, the old sync key stays',
+      same(migrated.sync.ap_prefs, oldPrefs) &&
+        same(migrated.sync.pg_prefs, oldPrefs) &&
+        same(migrated.local.ap_history, oldHistory) &&
+        same(migrated.local.ap_policy, oldPolicy) &&
+        !('pg_policy' in migrated.local) &&
+        !('pg_history' in migrated.local),
+      JSON.stringify(migrated),
+    );
+    await sw.evaluate(async saved => {
+      await chrome.storage.sync.remove(['pg_prefs', 'ap_prefs']);
+      if (saved.sync.ap_prefs) await chrome.storage.sync.set({ ap_prefs: saved.sync.ap_prefs });
+      if (saved.local.ap_policy) await chrome.storage.local.set({ ap_policy: saved.local.ap_policy });
+      else await chrome.storage.local.remove('ap_policy');
+      await chrome.storage.local.set({ ap_history: saved.local.ap_history || [] });
+    }, saved);
+  }
   const extId = new URL(sw.url()).host;
   const popup = await ctx.newPage();
-  const policyBefore = await sw.evaluate(async () => (await chrome.storage.local.get('pg_policy')).pg_policy);
+  const policyBefore = await sw.evaluate(async () => (await chrome.storage.local.get('ap_policy')).ap_policy);
   await sw.evaluate(async () =>
     chrome.storage.local.set({
-      pg_policy: { mode: 'managed', enforce: false, allow_bypass: true, reporting: true, report_identity: true },
+      ap_policy: { mode: 'managed', enforce: false, allow_bypass: true, reporting: true, report_identity: true },
     }),
   );
   await popup.goto(`chrome-extension://${extId}/popup/popup.html`);
@@ -484,13 +547,13 @@ try {
   );
   await sw.evaluate(async () =>
     chrome.storage.local.set({
-      pg_policy: { mode: 'standalone', enforce: false, allow_bypass: true, reporting: false, report_identity: true },
+      ap_policy: { mode: 'standalone', enforce: false, allow_bypass: true, reporting: false, report_identity: true },
     }),
   );
   await popup.reload();
   await popup.waitForTimeout(500);
   check('No identity prompt without reporting', !(await popup.locator('#identity-row').isVisible()));
-  await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), policyBefore);
+  await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), policyBefore);
   await popup.close();
 
   console.log('Onboarding');
@@ -500,7 +563,7 @@ try {
     // Connected to an unreachable server: an event would stay in the queue
     await sw.evaluate(async () =>
       chrome.storage.local.set({
-        pg_history: [],
+        ap_history: [],
         server_url: 'http://127.0.0.1:9',
         api_key: 'pgk_test',
         report_queue: [],
@@ -530,7 +593,7 @@ try {
       await onb.waitForTimeout(300);
     }
     check('Onboarding test field shows the warning', onbShown);
-    const onbHist = await sw.evaluate(async () => (await chrome.storage.local.get('pg_history')).pg_history || []);
+    const onbHist = await sw.evaluate(async () => (await chrome.storage.local.get('ap_history')).ap_history || []);
     check('Onboarding test is not recorded in the history', onbHist.length === 0);
     await onb.waitForTimeout(300);
     const countersAfter = await counters();
@@ -563,9 +626,9 @@ try {
   console.log('Options: site exceptions');
   const IBAN = 'DE89370400440532013000';
   const GHP = 'ghp_' + 'a'.repeat(36);
-  const setPrefs = prefs => sw.evaluate(async v => chrome.storage.sync.set({ pg_prefs: v }), prefs);
-  const getPrefs = () => sw.evaluate(async () => (await chrome.storage.sync.get('pg_prefs')).pg_prefs);
-  const history = () => sw.evaluate(async () => (await chrome.storage.local.get('pg_history')).pg_history || []);
+  const setPrefs = prefs => sw.evaluate(async v => chrome.storage.sync.set({ ap_prefs: v }), prefs);
+  const getPrefs = () => sw.evaluate(async () => (await chrome.storage.sync.get('ap_prefs')).ap_prefs);
+  const history = () => sw.evaluate(async () => (await chrome.storage.local.get('ap_history')).ap_history || []);
   const harness = async () => {
     await page.goto(`${base}/harness.html`);
     await page.waitForTimeout(600);
@@ -577,7 +640,7 @@ try {
     if (shown) await block();
     return shown;
   };
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   const opts = await ctx.newPage();
   await opts.goto(`chrome-extension://${extId}/options/options.html`);
   await opts.waitForTimeout(500);
@@ -721,7 +784,7 @@ try {
 
   // A history entry arrives while a save is being written: the page reloads the
   // history but keeps the change, and storage gets it
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await opts.reload();
   await opts.waitForTimeout(500);
   await opts.evaluate(() => {
@@ -747,7 +810,7 @@ try {
     busy.personal === false && JSON.stringify(busy.stored) === '["personal"]' && busy.rows === 1,
     JSON.stringify(busy),
   );
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await setPrefs({ sites: {}, off_categories: [], min_severity: 'low' });
 
   // At most 200 website exceptions
@@ -789,7 +852,7 @@ try {
   check('Default threshold: IBAN warned', await warns(IBAN));
 
   console.log('Policy wins over local settings');
-  const policyStandalone = await sw.evaluate(async () => (await chrome.storage.local.get('pg_policy')).pg_policy);
+  const policyStandalone = await sw.evaluate(async () => (await chrome.storage.local.get('ap_policy')).ap_policy);
   const lockedState = async () => {
     await opts.bringToFront();
     await opts.reload();
@@ -814,7 +877,7 @@ try {
     ['allow_bypass=false', { mode: 'managed', enforce: false, allow_bypass: false, reporting: false }],
   ]) {
     await setPrefs(weakened);
-    await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), policy);
+    await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), policy);
     const st = await lockedState();
     check(
       `${name}: settings locked and marked "Managed by your organisation"`,
@@ -837,7 +900,7 @@ try {
   }
   // The stored values stay and work again without the policy
   await setPrefs(weakened);
-  await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), policyStandalone);
+  await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), policyStandalone);
   const freeState = await lockedState();
   check('Without policy: settings unlocked', !freeState.badge && !freeState.site && !freeState.cat);
   check(
@@ -850,16 +913,16 @@ try {
   check('Without policy: local settings work again', !(await warns(SECRET)) && !(await warns(IBAN)));
   await setPrefs({ sites: {}, off_categories: [], min_severity: 'low' });
 
-  // Right after install pg_policy may not be stored yet: until it is, the
+  // Right after install ap_policy may not be stored yet: until it is, the
   // organisation's rules are unknown and local settings do not apply
   console.log('Organisation values not loaded yet');
   await setPrefs({ sites: { '127.0.0.1': 0 }, off_categories: [], min_severity: 'low' });
-  await sw.evaluate(async () => chrome.storage.local.remove('pg_policy'));
+  await sw.evaluate(async () => chrome.storage.local.remove('ap_policy'));
   await harness();
-  check('Without pg_policy a local exception does not apply', await warns(SECRET));
-  await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), policyStandalone);
+  check('Without ap_policy a local exception does not apply', await warns(SECRET));
+  await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), policyStandalone);
   await page.waitForTimeout(300);
-  check('Once pg_policy arrives the local exception applies', !(await warns(SECRET)));
+  check('Once ap_policy arrives the local exception applies', !(await warns(SECRET)));
   await setPrefs({ sites: {}, off_categories: [], min_severity: 'low' });
 
   // Connected to a server whose rules were never fetched (unreachable since the
@@ -868,7 +931,7 @@ try {
   await setPrefs({ sites: { '127.0.0.1': 0 }, off_categories: [], min_severity: 'low' });
   const orgPolicy = async () => {
     await sw.evaluate(() => applyPolicy());
-    return sw.evaluate(async () => (await chrome.storage.local.get('pg_policy')).pg_policy);
+    return sw.evaluate(async () => (await chrome.storage.local.get('ap_policy')).ap_policy);
   };
   await sw.evaluate(async () => {
     // As after the install: rule caches written (empty), no fetch yet
@@ -939,12 +1002,12 @@ try {
   await opts.waitForTimeout(400);
   const introStandalone = await opts.locator('#intro').innerText();
   await sw.evaluate(
-    async p => chrome.storage.local.set({ pg_policy: { ...p, mode: 'paired', reporting: true } }),
+    async p => chrome.storage.local.set({ ap_policy: { ...p, mode: 'paired', reporting: true } }),
     policyStandalone,
   );
   await opts.waitForTimeout(400);
   const introServer = await opts.locator('#intro').innerText();
-  await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), policyStandalone);
+  await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), policyStandalone);
   check(
     'Subtitle says nothing is sent in standalone, reporting with a server',
     introStandalone === 'These settings stay in your browser. Nothing is sent anywhere.' &&
@@ -956,7 +1019,7 @@ try {
 
   // Always off must never beat a hard_block rule of the organisation (policy or server)
   await sw.evaluate(async () =>
-    chrome.storage.local.set({ domain_rules: [{ pattern: '127.0.0.1', mode: 'hard_block' }], pg_history: [] }),
+    chrome.storage.local.set({ domain_rules: [{ pattern: '127.0.0.1', mode: 'hard_block' }], ap_history: [] }),
   );
   await harness();
   await page.fill('#ed-textarea', '');
@@ -983,7 +1046,7 @@ try {
   await setPrefs({ sites: {}, off_categories: [], min_severity: 'low' });
 
   console.log('History');
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await harness();
   await warns(SECRET);
   await warns(IBAN);
@@ -1062,7 +1125,8 @@ try {
   await sw.evaluate(() => {
     const get = chrome.storage.local.get;
     chrome.storage.local.get = async (...args) => {
-      if (args[0] !== 'pg_history') return get.apply(chrome.storage.local, args);
+      const keys = Array.isArray(args[0]) ? args[0] : [args[0]];
+      if (!keys.includes('ap_history')) return get.apply(chrome.storage.local, args);
       chrome.storage.local.get = get;
       await new Promise(r => (globalThis.__releaseHistory = r));
       return get.apply(chrome.storage.local, args);
@@ -1080,13 +1144,13 @@ try {
   // storage refuses the clear: the page says so and keeps the list
   await sw.evaluate(async () => {
     await chrome.storage.local.set({
-      pg_history: [
+      ap_history: [
         { ts: Date.now(), host: 'keep.example', action: 'blocked', rules: [{ id: 'iban', severity: 'high' }] },
       ],
     });
     const set = chrome.storage.local.set;
     chrome.storage.local.set = async (...args) => {
-      if (!args[0] || !('pg_history' in args[0])) return set.apply(chrome.storage.local, args);
+      if (!args[0] || !('ap_history' in args[0])) return set.apply(chrome.storage.local, args);
       chrome.storage.local.set = set;
       throw new Error('write failed');
     };
@@ -1107,11 +1171,11 @@ try {
       clearFail.stored === 1,
     JSON.stringify(clearFail),
   );
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await opts.close();
 
   console.log('Untrusted events');
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   const syncCounters = () => sw.evaluate(async () => (await chrome.storage.sync.get('totalBlocked')).totalBlocked);
   const totalBefore = await syncCounters();
   await harness();
@@ -1134,7 +1198,7 @@ try {
 
   console.log('Pause (popup switch off)');
   // Off pauses only the built-in rules: organisation rules and warn/hard_block sites stay
-  const policyBeforePause = await sw.evaluate(async () => (await chrome.storage.local.get('pg_policy')).pg_policy);
+  const policyBeforePause = await sw.evaluate(async () => (await chrome.storage.local.get('ap_policy')).ap_policy);
   const setOrgRules = (custom, domain) =>
     sw.evaluate(
       async ([c, d]) => {
@@ -1186,13 +1250,13 @@ try {
 
   // A local "always off" exception turns off only the built-in rules as well
   await setEnabled(true);
-  const prefsBeforeExc = await sw.evaluate(async () => (await chrome.storage.sync.get('pg_prefs')).pg_prefs);
+  const prefsBeforeExc = await sw.evaluate(async () => (await chrome.storage.sync.get('ap_prefs')).ap_prefs);
   await setPrefs({ sites: { '127.0.0.1': 0 }, off_categories: [], min_severity: 'low' });
   await harness();
   check('Local exception: an organisation rule is still warned', await warns(ORG_TEXT));
   check('Local exception: the built-in key is not warned', !(await warns(SECRET)));
   await sw.evaluate(
-    async v => (v ? chrome.storage.sync.set({ pg_prefs: v }) : chrome.storage.sync.remove('pg_prefs')),
+    async v => (v ? chrome.storage.sync.set({ ap_prefs: v }) : chrome.storage.sync.remove('ap_prefs')),
     prefsBeforeExc ?? null,
   );
   await setEnabled(false);
@@ -1204,7 +1268,7 @@ try {
     pausedWarn.status === 'Paused – rules of your organisation stay active',
     JSON.stringify(pausedWarn),
   );
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await harness();
   await page.fill('#ed-textarea', '');
   const pausedWarnShown = await paste('#ed-textarea', SECRET);
@@ -1223,7 +1287,7 @@ try {
     pausedHard.status === 'Paused – rules of your organisation stay active',
     JSON.stringify(pausedHard),
   );
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
   await harness();
   await page.fill('#ed-textarea', '');
   const pausedHbShown = await paste('#ed-textarea', SECRET);
@@ -1240,7 +1304,7 @@ try {
     ['allow_bypass=false', { mode: 'managed', enforce: false, allow_bypass: false, reporting: false }],
     ['enforce', { mode: 'managed', enforce: true, allow_bypass: true, reporting: false }],
   ]) {
-    await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p }), locked);
+    await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p }), locked);
     const st = await popupState();
     check(
       `${name}: popup switch on, disabled and marked "Managed by your organisation"`,
@@ -1255,11 +1319,11 @@ try {
     check(`${name}: switched off by the user, the built-in key is still warned`, await warns(SECRET));
   }
 
-  // Status while the organisation's values are not known yet (pg_policy missing,
+  // Status while the organisation's values are not known yet (ap_policy missing,
   // e.g. right after install): content.js keeps the built-in rules active, the
   // popup says so too, and switches to "Paused" once they arrive
   await setEnabled(false);
-  await sw.evaluate(async () => chrome.storage.local.remove('pg_policy'));
+  await sw.evaluate(async () => chrome.storage.local.remove('ap_policy'));
   const unknownPopup = await ctx.newPage();
   await unknownPopup.goto(`chrome-extension://${extId}/popup/popup.html`);
   await unknownPopup.waitForFunction(() => document.getElementById('status-text')?.textContent.trim() !== '');
@@ -1359,8 +1423,8 @@ try {
   receivedEvents.length = 0;
   await sw.evaluate(() => (self.__iconLog = []));
   await sw.evaluate(async () => {
-    const { pg_policy: p } = await chrome.storage.local.get('pg_policy');
-    await chrome.storage.local.set({ pg_policy: { ...p, mode: 'managed', allow_bypass: false } });
+    const { ap_policy: p } = await chrome.storage.local.get('ap_policy');
+    await chrome.storage.local.set({ ap_policy: { ...p, mode: 'managed', allow_bypass: false } });
   });
   check(
     'allow_bypass=false with the switch stored off: the toolbar icon shows "on"',
@@ -1385,7 +1449,7 @@ try {
     }),
   );
 
-  await sw.evaluate(async p => chrome.storage.local.set({ pg_policy: p, pg_history: [] }), policyBeforePause);
+  await sw.evaluate(async p => chrome.storage.local.set({ ap_policy: p, ap_history: [] }), policyBeforePause);
   await setEnabled(true);
   await setOrgRules([], []);
   const resumed = await popupState();
@@ -1396,7 +1460,7 @@ try {
   );
   await harness();
   check('Switched on again: the built-in key is warned', await warns(SECRET));
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
 
   console.log('Overlay language');
   // The overlay is in a closed shadow root: read its text through the DevTools
@@ -1411,7 +1475,7 @@ try {
         const attrs = n.attributes || [];
         const classes = (attrs[attrs.indexOf('class') + 1] || '').split(' ');
         if (inOverlay && attrs.includes('class') && classes.includes(cls)) out.push(text(n));
-        const inside = inOverlay || n.nodeName === 'PASTEGATE-OVERLAY';
+        const inside = inOverlay || n.nodeName === 'ANTIPASTAR-OVERLAY';
         for (const c of [...(n.shadowRoots || []), ...(n.children || [])]) walk(c, inside);
       };
       walk(root, false);
@@ -1493,7 +1557,7 @@ try {
   console.log('Popup counters and history');
   // Counted at the decision, not when the warning is shown: counters and history agree
   await sw.evaluate(async () => {
-    await chrome.storage.local.set({ pg_history: [] });
+    await chrome.storage.local.set({ ap_history: [] });
     await chrome.storage.sync.set({ totalBlocked: 0, todayBlocked: 0, lastDate: new Date().toDateString() });
   });
   const popupCounts = async () => {
@@ -1513,7 +1577,7 @@ try {
   const storedCounts = () =>
     sw.evaluate(async () => {
       const s = await chrome.storage.sync.get(['totalBlocked', 'todayBlocked']);
-      const h = (await chrome.storage.local.get('pg_history')).pg_history || [];
+      const h = (await chrome.storage.local.get('ap_history')).ap_history || [];
       return { total: s.totalBlocked, today: s.todayBlocked, history: h.map(e => e.action) };
     });
   await harness();
@@ -1582,7 +1646,7 @@ try {
     JSON.stringify(afterClose),
   );
   await page.bringToFront();
-  await sw.evaluate(async () => chrome.storage.local.set({ pg_history: [] }));
+  await sw.evaluate(async () => chrome.storage.local.set({ ap_history: [] }));
 
   console.log('Real ProseMirror');
   await page.goto(`${base}/prosemirror.html`);

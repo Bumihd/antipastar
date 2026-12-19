@@ -8,6 +8,10 @@
 # leaves its lease to expire and the rows are delivered again – at least
 # once; SIEMs deduplicate on event.id.
 #
+# Organisations: a pass lists the active organisations (id lookup) and works
+# on each one's destinations in sessions bound to that organisation, so a
+# destination only ever sees rows of its own organisation (app filter + RLS).
+#
 # Lease: the clock is read for every destination right before its claim, and
 # a batch gets BATCH_SECONDS to deliver (the transports stop starting new
 # messages or calls after that deadline). LEASE_SECONDS adds a margin for the
@@ -46,16 +50,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core import tenancy
+from app.core.brand import PRODUCT_SLUG
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.models.models import SiemIntegration, SiemOutbox
 from app.siem import credentials
 from app.siem.health import record_failure, record_rejection, record_success
+from app.siem.schema import PRODUCT_KEY
 
-log = logging.getLogger('pastegate')
+log = logging.getLogger(PRODUCT_SLUG)
 
 BATCH_SECONDS = 60  # time budget of one batch (deadline passed to the transport)
 # Margin for the operation running at the deadline: syslog connect + TLS
@@ -143,30 +150,33 @@ class Claimed:
     lease_until: datetime  # the claim's token: outcomes only apply while it is unchanged
 
 
-_CLAIM = text("""
-    UPDATE siem_outbox SET lease_until = :lease_until, attempts = attempts + 1
-    WHERE id IN (
-        SELECT id FROM siem_outbox
-        WHERE integration_id = :integration_id AND status = 'pending'
-          AND next_attempt_at <= :now
-          AND (lease_until IS NULL OR lease_until < :now)
-        ORDER BY id
-        LIMIT :limit
-        FOR UPDATE SKIP LOCKED)
-    RETURNING id, payload, attempts, refusals, created_at, lease_until
-""")
-
-
 def claim(db: Session, integration_id: uuid.UUID, limit: int, now: datetime) -> list[Claimed]:
     """Lease up to `limit` due rows of one destination; the caller commits."""
+    due = (
+        select(SiemOutbox.id)
+        .where(
+            SiemOutbox.integration_id == integration_id,
+            SiemOutbox.status == 'pending',
+            SiemOutbox.next_attempt_at <= now,
+            or_(SiemOutbox.lease_until.is_(None), SiemOutbox.lease_until < now),
+        )
+        .order_by(SiemOutbox.id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
     rows = db.execute(
-        _CLAIM,
-        {
-            'integration_id': integration_id,
-            'limit': limit,
-            'now': now,
-            'lease_until': now + timedelta(seconds=LEASE_SECONDS),
-        },
+        update(SiemOutbox)
+        .where(SiemOutbox.id.in_(due))
+        .values(lease_until=now + timedelta(seconds=LEASE_SECONDS), attempts=SiemOutbox.attempts + 1)
+        .returning(
+            SiemOutbox.id,
+            SiemOutbox.payload,
+            SiemOutbox.attempts,
+            SiemOutbox.refusals,
+            SiemOutbox.created_at,
+            SiemOutbox.lease_until,
+        ),
+        execution_options={'synchronize_session': False},
     ).all()
     return sorted((Claimed(*r) for r in rows), key=lambda c: c.id)
 
@@ -186,9 +196,9 @@ def _redacted(integration: SiemIntegration, exc: DeliveryError) -> DeliveryError
 
 
 def _without_url_hash(doc: dict) -> dict:
-    pastegate = doc.get('pastegate')
-    if isinstance(pastegate, dict) and 'url_hash' in pastegate:
-        return {**doc, 'pastegate': {k: v for k, v in pastegate.items() if k != 'url_hash'}}
+    product = doc.get(PRODUCT_KEY)
+    if isinstance(product, dict) and 'url_hash' in product:
+        return {**doc, PRODUCT_KEY: {k: v for k, v in product.items() if k != 'url_hash'}}
     return doc
 
 
@@ -219,10 +229,32 @@ class Worker:
         # integration id → (updated_at it was built for, transport)
         self._transports: dict[uuid.UUID, tuple[datetime, Transport]] = {}
 
+    def _db(self, org_id: uuid.UUID) -> Session:
+        """Session bound to one organisation (one per transaction)."""
+        db = self._session()
+        tenancy.set_session_org(db, org_id)
+        return db
+
     def run_once(self) -> int:
-        """One pass over every due destination. Returns the number of documents handled."""
-        now = self._clock()
+        """One pass over every due destination of every active organisation.
+        Returns the number of documents handled."""
         with self._session() as db:
+            orgs = tenancy.active_org_ids(db)
+        integrations: list[SiemIntegration] = []
+        for org in orgs:
+            integrations += self._due_integrations(org)
+
+        for stale in set(self._transports) - {i.id for i in integrations}:
+            self._drop(stale)
+        return sum(self._run_integration(i) for i in integrations)
+
+    def run_org(self, org_id: uuid.UUID) -> int:
+        """One pass over the due destinations of one organisation."""
+        return sum(self._run_integration(i) for i in self._due_integrations(org_id))
+
+    def _due_integrations(self, org_id: uuid.UUID) -> list[SiemIntegration]:
+        now = self._clock()
+        with self._db(org_id) as db:
             integrations = db.scalars(
                 select(SiemIntegration)
                 .where(
@@ -232,10 +264,7 @@ class Worker:
                 .order_by(SiemIntegration.name)
             ).all()
             db.expunge_all()
-
-        for stale in set(self._transports) - {i.id for i in integrations}:
-            self._drop(stale)
-        return sum(self._run_integration(i) for i in integrations)
+        return list(integrations)
 
     def close(self) -> None:
         for integration_id in list(self._transports):
@@ -248,12 +277,12 @@ class Worker:
             transport = self._transport(integration)
         except Exception as exc:
             error = credentials.redact(integration, f'configuration: {type(exc).__name__}: {exc}')
-            self._pause(integration.id, error, self._clock())
+            self._pause(integration, error, self._clock())
             return 0
 
         # Clock read per destination: an earlier slow destination must not
         # shorten this lease
-        with self._session() as db:
+        with self._db(integration.org_id) as db:
             batch = claim(db, integration.id, transport.batch_size, self._clock())
             # Read with the claim, not with the integration list: a row queued
             # by an ingest that still saw the old setting can arrive after the
@@ -274,16 +303,16 @@ class Worker:
             if exc.delivered:
                 self._budget_used(integration, batch, exc)
             else:
-                self._failed(integration.id, batch, _redacted(integration, exc), self._clock())
+                self._failed(integration, batch, _redacted(integration, exc), self._clock())
         except DeliveryError as exc:
-            self._failed(integration.id, batch, _redacted(integration, exc), self._clock())
+            self._failed(integration, batch, _redacted(integration, exc), self._clock())
         except Exception as exc:
             error = TransientError(f'{type(exc).__name__}: {exc}')
-            self._failed(integration.id, batch, _redacted(integration, error), self._clock())
+            self._failed(integration, batch, _redacted(integration, error), self._clock())
         else:
             now = self._clock()
             rejected = {i: credentials.redact(integration, reason) for i, reason in rejected.items()}
-            with self._session() as db:
+            with self._db(integration.org_id) as db:
                 self._settle(db, integration.id, batch, rejected, now)
                 record_success(db, integration.id, now=now)
                 if rejected:
@@ -323,7 +352,7 @@ class Worker:
             'SIEM batch time budget used up.',
             extra={'event': 'siem_batch_budget_used', 'integration_id': str(integration.id), 'documents': len(rest)},
         )
-        with self._session() as db:
+        with self._db(integration.org_id) as db:
             self._settle(db, integration.id, handled, rejected, now)
             for c in rest:
                 # Not sent, so not an attempt; next_attempt_at is already due
@@ -367,7 +396,8 @@ class Worker:
                 .values(status='delivered', delivered_at=now, lease_until=None, last_error=None)
             )
 
-    def _failed(self, integration_id: uuid.UUID, batch: list[Claimed], exc: DeliveryError, now: datetime) -> None:
+    def _failed(self, integration: SiemIntegration, batch: list[Claimed], exc: DeliveryError, now: datetime) -> None:
+        integration_id = integration.id
         error = str(exc)[:512] or type(exc).__name__
         delivered, rest = batch[: exc.delivered], batch[exc.delivered :]
         max_age = timedelta(hours=get_settings().siem_max_retry_hours)
@@ -388,7 +418,7 @@ class Worker:
         if not exc.permanent:
             self._drop(integration_id)  # reconnect on the next attempt
 
-        with self._session() as db:
+        with self._db(integration.org_id) as db:
             self._settle(db, integration_id, delivered, exc.rejected, now)
             for c in rest:
                 values = {'refusals': SiemOutbox.refusals + 1} if whole_refusal else {}
@@ -407,13 +437,13 @@ class Worker:
                 self._record_pause(db, integration_id, error, now, exc.retry_after)
             db.commit()
 
-    def _pause(self, integration_id: uuid.UUID, error: str, now: datetime) -> None:
+    def _pause(self, integration: SiemIntegration, error: str, now: datetime) -> None:
         log.warning(
             'SIEM destination not usable.',
-            extra={'event': 'siem_destination_failed', 'integration_id': str(integration_id)},
+            extra={'event': 'siem_destination_failed', 'integration_id': str(integration.id)},
         )
-        with self._session() as db:
-            self._record_pause(db, integration_id, error, now)
+        with self._db(integration.org_id) as db:
+            self._record_pause(db, integration.id, error, now)
             db.commit()
 
     def _record_pause(

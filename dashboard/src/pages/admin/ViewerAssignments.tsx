@@ -114,7 +114,7 @@ export default function ViewerAssignments() {
           </Btn>
         </div>
         {error && (
-          <div style={{ marginTop: 10 }}>
+          <div role="alert" style={{ marginTop: 10 }}>
             <Alert>{error}</Alert>
           </div>
         )}
@@ -156,6 +156,7 @@ export default function ViewerAssignments() {
                   }}
                 >
                   {fmtDate(a.assigned_at, lang)}
+                  {a.expires_at && ` · ${t('assign_expires', { date: fmtDate(a.expires_at, lang) })}`}
                 </div>
               </div>
               {canRemove && (

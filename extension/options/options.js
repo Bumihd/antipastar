@@ -1,4 +1,4 @@
-// Pastegate – options.js
+// Antipastar – options.js
 // The user's own settings: site exceptions, rule categories, severity threshold,
 // language, and the local history. Everything stays in chrome.storage (prefs.js).
 // The organisation's policy always wins: settings that could weaken protection
@@ -9,6 +9,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initI18n();
 
   const $ = id => document.getElementById(id);
+  $('about-version').textContent =
+    `${PRODUCT_NAME} ${chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version}`;
   const POLICY_DEFAULT = { mode: 'standalone', enforce: false, allow_bypass: true };
   const state = {
     prefs: defaultPrefs(),
@@ -16,7 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     policyLoaded: false,
     domainRules: [],
     history: [],
-    org: PG_FALLBACK_LANG,
+    org: AP_FALLBACK_LANG,
     orgManaged: false,
   };
   // Last prefs known to be stored: restored when a save fails
@@ -30,25 +32,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   // The prefs (storage.sync) are only read on the save chain, so a reload never
   // overwrites a change that is still being written or queued.
   async function loadPrefs() {
-    const sync = await chrome.storage.sync.get({ [PG_PREFS_KEY]: null });
-    state.prefs = normalizePrefs(sync[PG_PREFS_KEY]);
+    // Old key until background.js has moved it (prefs.js, storedValue)
+    const sync = await chrome.storage.sync.get(withLegacyKeys([AP_PREFS_KEY]));
+    state.prefs = normalizePrefs(storedValue(sync, AP_PREFS_KEY));
     savedPrefs = structuredClone(state.prefs);
   }
 
   async function loadLocal() {
-    const local = await chrome.storage.local.get({
-      pg_policy: null,
-      domain_rules: [],
-      [PG_HISTORY_KEY]: [],
-      [PG_ORG_LANG_KEY]: PG_FALLBACK_LANG,
-      [PG_ORG_MANAGED_KEY]: false,
-    });
-    state.policyLoaded = !!local.pg_policy && typeof local.pg_policy === 'object';
-    state.policy = state.policyLoaded ? { ...POLICY_DEFAULT, ...local.pg_policy } : { ...POLICY_DEFAULT };
+    const local = await chrome.storage.local.get(
+      withLegacyKeys([AP_POLICY_KEY, 'domain_rules', AP_HISTORY_KEY, AP_ORG_LANG_KEY, AP_ORG_MANAGED_KEY]),
+    );
+    const policy = storedValue(local, AP_POLICY_KEY);
+    const history = storedValue(local, AP_HISTORY_KEY);
+    state.policyLoaded = !!policy && typeof policy === 'object';
+    state.policy = state.policyLoaded ? { ...POLICY_DEFAULT, ...policy } : { ...POLICY_DEFAULT };
     state.domainRules = Array.isArray(local.domain_rules) ? local.domain_rules : [];
-    state.history = Array.isArray(local[PG_HISTORY_KEY]) ? local[PG_HISTORY_KEY] : [];
-    state.org = local[PG_ORG_LANG_KEY] || PG_FALLBACK_LANG;
-    state.orgManaged = local[PG_ORG_MANAGED_KEY] === true;
+    state.history = Array.isArray(history) ? history : [];
+    state.org = local[AP_ORG_LANG_KEY] || AP_FALLBACK_LANG;
+    state.orgManaged = local[AP_ORG_MANAGED_KEY] === true;
   }
 
   // Expired 1-hour exceptions are removed when the page opens.
@@ -78,7 +79,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (JSON.stringify(snapshot) === JSON.stringify(savedPrefs)) return true;
       writing = snapshot;
       try {
-        await chrome.storage.sync.set({ [PG_PREFS_KEY]: snapshot });
+        await chrome.storage.sync.set({ [AP_PREFS_KEY]: snapshot });
       } catch {
         writing = null;
         rollbacks++;
@@ -120,7 +121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // With enforce or allow_bypass=false the content script ignores every local
   // setting (siteDecision); the page shows them as not in effect.
   const locked = () => prefsLocked(state.policy);
-  // Like content.js: until the organisation's rules are known (pg_policy stored and,
+  // Like content.js: until the organisation's rules are known (ap_policy stored and,
   // connected to a server, its rules fetched once) no local setting applies.
   const orgKnown = () => state.policyLoaded && state.policy.org_rules_known !== false;
   const notApplied = () => locked() || !orgKnown();
@@ -189,7 +190,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       mode.disabled = locked();
       mode.addEventListener('change', async () => {
         if (mode.value === 'normal') delete state.prefs.sites[site];
-        else state.prefs.sites[site] = mode.value === 'always' ? 0 : Date.now() + PG_HOUR_MS;
+        else state.prefs.sites[site] = mode.value === 'always' ? 0 : Date.now() + AP_HOUR_MS;
         await savePrefs();
         renderSites();
       });
@@ -229,13 +230,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       input.focus();
       return;
     }
-    if (!Object.hasOwn(state.prefs.sites, site) && Object.keys(state.prefs.sites).length >= PG_SITES_MAX) {
-      error.textContent = t('opt_site_limit', { n: PG_SITES_MAX });
+    if (!Object.hasOwn(state.prefs.sites, site) && Object.keys(state.prefs.sites).length >= AP_SITES_MAX) {
+      error.textContent = t('opt_site_limit', { n: AP_SITES_MAX });
       input.setAttribute('aria-invalid', 'true');
       input.focus();
       return;
     }
-    state.prefs.sites[site] = $('site-mode').value === 'always' ? 0 : Date.now() + PG_HOUR_MS;
+    state.prefs.sites[site] = $('site-mode').value === 'always' ? 0 : Date.now() + AP_HOUR_MS;
     if (!(await savePrefs())) return;
     input.value = '';
     renderSites();
@@ -245,7 +246,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderCategories() {
     const list = $('cat-list');
     list.textContent = '';
-    for (const [cat, ids] of Object.entries(PG_CATEGORIES)) {
+    for (const [cat, ids] of Object.entries(AP_CATEGORIES)) {
       const li = document.createElement('li');
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -256,7 +257,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const off = new Set(state.prefs.off_categories);
         if (box.checked) off.delete(cat);
         else off.add(cat);
-        state.prefs.off_categories = Object.keys(PG_CATEGORIES).filter(c => off.has(c));
+        state.prefs.off_categories = Object.keys(AP_CATEGORIES).filter(c => off.has(c));
         await savePrefs();
       });
       const label = document.createElement('label');
@@ -323,7 +324,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   $('lang-select').addEventListener('change', async e => {
     // background.js resolves the choice to ui_lang; the page follows via storage.onChanged
-    await chrome.storage.sync.set({ [PG_OVERRIDE_KEY]: e.target.value });
+    await chrome.storage.sync.set({ [AP_OVERRIDE_KEY]: e.target.value });
   });
 
   // ── History ─────────────────────────────────────────────────────
@@ -346,7 +347,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       for (const rule of entry.rules || []) {
         const div = document.createElement('div');
         const dot = document.createElement('span');
-        dot.className = 'sev ' + (PG_SEVERITIES.includes(rule.severity) ? rule.severity : 'low');
+        dot.className = 'sev ' + (AP_SEVERITIES.includes(rule.severity) ? rule.severity : 'low');
         dot.setAttribute('aria-hidden', 'true');
         div.append(dot, historyRuleName(rule));
         rules.appendChild(div);
@@ -401,10 +402,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'local' && changes[PG_LANG_KEY]) setI18nLang(changes[PG_LANG_KEY].newValue);
-    if (area === 'sync' && changes[PG_PREFS_KEY]) {
+    if (area === 'local' && changes[AP_LANG_KEY]) setI18nLang(changes[AP_LANG_KEY].newValue);
+    if (area === 'sync' && changes[AP_PREFS_KEY]) {
       // Our own save: the page already shows it, or a newer change is queued behind it
-      const stored = JSON.stringify(normalizePrefs(changes[PG_PREFS_KEY].newValue));
+      const stored = JSON.stringify(normalizePrefs(changes[AP_PREFS_KEY].newValue));
       if ([state.prefs, savedPrefs, writing].some(p => p && JSON.stringify(p) === stored)) return;
       // Changed elsewhere (another tab or device): read it after the saves in flight
       saving = saving.then(async () => {
@@ -416,12 +417,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const localChanged =
       area === 'local' &&
-      (changes.pg_policy ||
+      (changes[AP_POLICY_KEY] ||
         changes.domain_rules ||
-        changes[PG_HISTORY_KEY] ||
-        changes[PG_LANG_KEY] ||
-        changes[PG_ORG_LANG_KEY] ||
-        changes[PG_ORG_MANAGED_KEY]);
+        changes[AP_HISTORY_KEY] ||
+        changes[AP_LANG_KEY] ||
+        changes[AP_ORG_LANG_KEY] ||
+        changes[AP_ORG_MANAGED_KEY]);
     if (!localChanged) return;
     // Local keys only: the prefs on the page stay as they are
     await loadLocal();

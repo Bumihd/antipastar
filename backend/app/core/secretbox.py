@@ -1,5 +1,5 @@
 # app/core/secretbox.py
-# Encryption for secrets that Pastegate has to use again in cleartext later
+# Encryption for secrets that Antipastar has to use again in cleartext later
 # (SIEM integrations: client secrets, TLS client keys). Passwords and API keys
 # are hashed instead and never go through here.
 #

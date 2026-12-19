@@ -1,9 +1,10 @@
-import { ReactNode } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
 import { LanguageSelect } from '../ui/LanguageSelect'
 import { Logo } from '../ui/Logo'
 import { useLang } from '../../lib/LangContext'
+import { auth as authApi, type OrgChoice } from '../../lib/api'
 import {
   LayoutDashboard,
   Globe,
@@ -25,6 +26,8 @@ import {
   Plug,
   Waypoints,
 } from 'lucide-react'
+import { PRODUCT_NAME } from '../../lib/brand'
+import { Credit } from './Credit'
 
 function NavItem({ to, label, icon: Icon }: { to: string; label: string; icon: any }) {
   return (
@@ -54,6 +57,63 @@ function NavItem({ to, label, icon: Icon }: { to: string; label: string; icon: a
         </>
       )}
     </NavLink>
+  )
+}
+
+// Organisation switch in the top bar: only with MULTI_TENANT and more than one
+// organisation, never on a single-tenant install
+function OrgSwitcher() {
+  const { user, switchOrg } = useAuth()
+  const { t } = useLang()
+  const [orgs, setOrgs] = useState<OrgChoice[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const multi = !!user?.multi_tenant
+
+  useEffect(() => {
+    if (!multi) return
+    authApi
+      .orgs()
+      .then(setOrgs)
+      .catch(() => setOrgs([]))
+  }, [multi])
+
+  if (!multi || orgs.length < 2 || !user) return null
+  const change = async (id: string) => {
+    if (id === user.org.id) return
+    setBusy(true)
+    setError('')
+    try {
+      await switchOrg(id)
+    } catch (e: any) {
+      setError(e?.message || t('org_switch_failed'))
+      setBusy(false)
+    }
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <label htmlFor="org-switch" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+        {t('org_switch_label')}
+      </label>
+      <select
+        id="org-switch"
+        value={user.org.id}
+        disabled={busy}
+        onChange={e => change(e.target.value)}
+        style={{ padding: '3px 6px', fontSize: 12, maxWidth: 200 }}
+      >
+        {orgs.map(o => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+      {error && (
+        <span role="alert" style={{ fontSize: 12, color: 'var(--sev-critical)' }}>
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -265,20 +325,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <LogOut size={14} />
               {t('nav_logout')}
             </button>
-            <a
-              href="https://github.com/Bumihd/pastegate"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                display: 'block',
-                padding: '6px 10px 0',
-                fontSize: 10.5,
-                color: 'var(--text-hint)',
-                textDecoration: 'none',
-              }}
-            >
-              Pastegate v{__APP_VERSION__} by Bumihd
-            </a>
+            <Credit style={{ display: 'block', padding: '6px 10px 0', fontSize: 10.5 }} />
           </div>
         </div>
       </aside>
@@ -307,10 +354,11 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <span style={{ color: 'var(--text)' }}>{t(crumb[1])}</span>
               </>
             ) : (
-              'Pastegate'
+              PRODUCT_NAME
             )}
           </nav>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)' }}>
+            <OrgSwitcher />
             <span>{user?.username}</span>
             <span
               aria-hidden="true"

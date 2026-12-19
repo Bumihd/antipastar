@@ -14,12 +14,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.brand import PRODUCT_SLUG
 from app.core.config import get_settings
 from app.models.models import SiemIntegration, SiemOutbox
 from app.siem.health import record_failure
 from app.siem.schema import SEVERITY_LEVEL, EventRecord, render
 
-log = logging.getLogger('pastegate')
+log = logging.getLogger(PRODUCT_SLUG)
 
 
 def matches(integration: SiemIntegration, record: EventRecord) -> bool:

@@ -7,8 +7,8 @@
   "event": {
     "id": "6f1c2a9e-4b7d-4e2a-9c31-0d8e5f7a1b24",
     "kind": "alert",
-    "module": "pastegate",
-    "dataset": "pastegate.paste",
+    "module": "antipastar",
+    "dataset": "antipastar.paste",
     "category": [
       "intrusion_detection"
     ],
@@ -26,12 +26,12 @@
     "domain": "jira.example.com"
   },
   "observer": {
-    "vendor": "Pastegate",
-    "product": "Pastegate",
+    "vendor": "Antipastar",
+    "product": "Antipastar",
     "version": "0.2.0",
-    "hostname": "pastegate.example.com"
+    "hostname": "antipastar.example.com"
   },
-  "pastegate": {
+  "antipastar": {
     "device_hash": "b5facd81c7ac2efc96d7bf09d33c7aff9e3bea9ebd236db28a074d55437f62cd",
     "severity": "medium",
     "findings": [

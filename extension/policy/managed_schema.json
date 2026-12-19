@@ -3,13 +3,13 @@
   "properties": {
     "server_url": {
       "type": "string",
-      "title": "Pastegate Server URL",
-      "description": "URL of the Pastegate server. Leave empty to use the extension without a server (rules from this policy only)."
+      "title": "Antipastar Server URL",
+      "description": "URL of the Antipastar server. Leave empty to use the extension without a server (rules from this policy only)."
     },
     "api_key": {
       "type": "string",
-      "title": "Pastegate API Key",
-      "description": "API key for the Pastegate server. Only needed together with server_url."
+      "title": "Antipastar API Key",
+      "description": "API key for the Antipastar server. Only needed together with server_url."
     },
     "lang": {
       "type": "string",

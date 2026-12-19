@@ -8,11 +8,26 @@
 
 import { Fragment, type ReactNode } from 'react'
 import type { Lang } from '../../../lib/i18n'
+import { withProduct } from '../../../lib/brand'
 
 export type DocSet<T> = { en: T } & Partial<Record<Lang, T>>
 
+// Texts use the {product} placeholder like the locale files; filled once per document
+const filled = new WeakMap<object, unknown>()
+
+function fillProduct(value: unknown): unknown {
+  if (typeof value === 'string') return withProduct(value)
+  if (Array.isArray(value)) return value.map(fillProduct)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillProduct(v)]))
+  }
+  return value
+}
+
 export function pickDoc<T>(set: DocSet<T>, lang: Lang): T {
-  return set[lang] ?? set.en
+  const doc = (set[lang] ?? set.en) as T & object
+  if (!filled.has(doc)) filled.set(doc, fillProduct(doc))
+  return filled.get(doc) as T
 }
 
 /**

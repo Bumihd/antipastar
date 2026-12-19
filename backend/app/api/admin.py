@@ -16,20 +16,36 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core import scope
 from app.core.app_settings import get_default_lang, set_default_lang
+from app.core.brand import PRODUCT_NAME, PRODUCT_SLUG
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import require
 from app.core.i18n import LANG_PATTERN, _
+from app.core.scope import Access
 from app.core.security import decrypt_identity, generate_api_key, hash_api_key
-from app.models.models import ApiKey, AuditLog, Device, EventAction, EventFinding, PasteEvent, Severity, User, UserRole
+from app.models.models import (
+    ApiKey,
+    AuditLog,
+    Device,
+    EventAction,
+    EventFinding,
+    Group,
+    OrgMember,
+    PasteEvent,
+    RoleAssignment,
+    Severity,
+    User,
+    UserRole,
+)
 
 router = APIRouter(prefix='/api/v1/admin', tags=['admin'])
 settings = get_settings()
 
-ITSEC_ROLES = (UserRole.itsec, UserRole.infosec, UserRole.admin)
-# Only these roles see the device identity in cleartext, everyone else only sees the hash
-IDENTITY_ROLES = (UserRole.itsec, UserRole.infosec)
+# Permissions (app/core/scope.py). Device permissions are limited to the
+# devices of the caller's assignments; only itsec/infosec ever see identities.
+RequireOrgAdmin = Depends(require('org.admin'))
 
 
 # ── Stats (Dashboard) ─────────────────────────────────────────────
@@ -38,28 +54,27 @@ IDENTITY_ROLES = (UserRole.itsec, UserRole.infosec)
 @router.get('/stats')
 def get_stats(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(*ITSEC_ROLES, UserRole.management, UserRole.dataprivacy)),
+    access: Access = Depends(require('stats.dashboard')),
 ):
+    s = access.scope('stats.dashboard')
     now = datetime.now(UTC)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    total_events = db.scalar(select(func.count()).select_from(PasteEvent)) or 0
+    total_events = db.scalar(scope.events(s, func.count())) or 0
     blocked_today = (
         db.scalar(
-            select(func.count())
-            .select_from(PasteEvent)
-            .where(PasteEvent.ts >= today, PasteEvent.action.in_(['blocked', 'blocked_hard']))
+            scope.events(s, func.count()).where(
+                PasteEvent.ts >= today, PasteEvent.action.in_(['blocked', 'blocked_hard'])
+            )
         )
         or 0
     )
-    devices = db.scalar(select(func.count()).select_from(Device)) or 0
-    week_total = (
-        db.scalar(select(func.count()).select_from(PasteEvent).where(PasteEvent.ts >= now - timedelta(days=7))) or 0
-    )
+    devices = db.scalar(scope.devices(s, func.count())) or 0
+    week_total = db.scalar(scope.events(s, func.count()).where(PasteEvent.ts >= now - timedelta(days=7))) or 0
 
     # Top Rules
     top_rules = db.execute(
-        select(EventFinding.rule_id, func.count().label('cnt'))
+        scope.findings(s, EventFinding.rule_id, func.count().label('cnt'))
         .group_by(EventFinding.rule_id)
         .order_by(func.count().desc(), EventFinding.rule_id)
         .limit(6)
@@ -67,7 +82,7 @@ def get_stats(
 
     # Severity distribution, critical first (enum order)
     by_severity = db.execute(
-        select(EventFinding.severity, func.count().label('cnt'))
+        scope.findings(s, EventFinding.severity, func.count().label('cnt'))
         .group_by(EventFinding.severity)
         .order_by(EventFinding.severity)
     ).all()
@@ -77,7 +92,7 @@ def get_stats(
 
     thirty_days_ago = now - timedelta(days=29)
     raw_trend = db.execute(
-        select(cast(PasteEvent.ts, Date).label('day'), func.count().label('cnt'))
+        scope.events(s, cast(PasteEvent.ts, Date).label('day'), func.count().label('cnt'))
         .where(PasteEvent.ts >= thirty_days_ago)
         .group_by(cast(PasteEvent.ts, Date))
         .order_by(cast(PasteEvent.ts, Date))
@@ -109,18 +124,15 @@ def list_events(
     severity: Severity | None = None,
     action: EventAction | None = None,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(*ITSEC_ROLES)),
+    access: Access = Depends(require('events.read')),
 ):
+    s = access.scope('events.read')
     # ts is rounded to the minute: the id keeps pages stable for equal timestamps
-    q = select(PasteEvent).order_by(PasteEvent.ts.desc(), PasteEvent.id)
+    q = scope.events(s).order_by(PasteEvent.ts.desc(), PasteEvent.id)
     if action:
         q = q.where(PasteEvent.action == action)
     if severity:
-        q = q.where(
-            select(EventFinding.id)
-            .where(EventFinding.event_id == PasteEvent.id, EventFinding.severity == severity)
-            .exists()
-        )
+        q = q.where(scope.with_finding(severity))
     total = db.scalar(select(func.count()).select_from(q.subquery()))
     items = db.scalars(q.limit(limit).offset(offset)).all()
 
@@ -131,9 +143,9 @@ def list_events(
     event_ids = [ev.id for ev in items]
     device_ids = list({ev.device_id for ev in items})
 
-    devices_map = {d.id: d for d in db.scalars(select(Device).where(Device.id.in_(device_ids))).all()}
+    devices_map = {d.id: d for d in db.scalars(scope.devices(s).where(Device.id.in_(device_ids))).all()}
     findings_map: dict = {}
-    for f in db.scalars(select(EventFinding).where(EventFinding.event_id.in_(event_ids))).all():
+    for f in scope.findings_of(db, s, event_ids):
         findings_map.setdefault(f.event_id, []).append(f)
 
     result = []
@@ -162,9 +174,9 @@ def list_events(
 @router.get('/devices')
 def list_devices(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(*ITSEC_ROLES)),
+    access: Access = Depends(require('events.read')),
 ):
-    devices = db.scalars(select(Device).order_by(Device.last_seen.desc())).all()
+    devices = db.scalars(scope.devices(access.scope('events.read')).order_by(Device.last_seen.desc(), Device.id)).all()
     return [
         {
             'id': str(d.id),
@@ -184,10 +196,12 @@ def view_identity(
     device_id: uuid.UUID,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*IDENTITY_ROLES)),
+    access: Access = Depends(require('identity.reveal')),
 ):
-    """Show the real name of a device – every lookup is recorded in the audit log with the viewer's name."""
-    device = db.get(Device, device_id)
+    """Show the real name of a device – every lookup is recorded in the audit log with the viewer's name.
+    Only devices inside the caller's scope; any other device answers like an unknown one."""
+    user = access.user
+    device = scope.device(db, access.scope('identity.reveal'), device_id)
     if not device:
         raise HTTPException(status_code=404, detail=_('devices.not_found'))
 
@@ -200,7 +214,7 @@ def view_identity(
         )
     )
     db.commit()
-    return {'device_hash': device.device_hash, 'identity': decrypt_identity(device.identity_enc)}
+    return {'device_hash': device.device_hash, 'identity': decrypt_identity(db, device.identity_enc)}
 
 
 # ── API-Keys ──────────────────────────────────────────────────────
@@ -213,7 +227,7 @@ class KeyCreate(BaseModel):
 @router.get('/api-keys')
 def list_api_keys(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
     keys = db.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
     return [
@@ -233,10 +247,10 @@ def list_api_keys(
 def create_api_key(
     body: KeyCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
     raw_key = generate_api_key()
-    key = ApiKey(user_id=user.id, name=body.name, key_hash=hash_api_key(raw_key))
+    key = ApiKey(user_id=access.user.id, name=body.name, key_hash=hash_api_key(raw_key))
     db.add(key)
     db.commit()
     return {'id': str(key.id), 'key': raw_key}
@@ -246,7 +260,7 @@ def create_api_key(
 def revoke_api_key(
     key_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
     """Revoke a key. For a base key, all of its deploy keys are revoked as well."""
     key = db.get(ApiKey, key_id)
@@ -263,7 +277,7 @@ def revoke_api_key(
 @router.get('/audit-log')
 def list_audit_log(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(*ITSEC_ROLES, UserRole.dataprivacy)),
+    access: Access = Depends(require('audit.read')),
 ):
     logs = db.scalars(select(AuditLog).order_by(AuditLog.ts.desc()).limit(200)).all()
     # Names for the audit: who acted / approved (one query instead of N)
@@ -298,7 +312,7 @@ class BuildRequest(BaseModel):
     key_id: uuid.UUID
     # Optional: server URL embedded into the extension.
     # If omitted → taken from .env automatically (with X-Forwarded-Proto auto-upgrade).
-    # Format: 'https://pastegate.example.com' or 'http://10.0.0.10'
+    # Format: 'https://antipastar.example.com' or 'http://10.0.0.10'
     server_url: str | None = Field(default=None, max_length=255, pattern=r'^https?://[a-zA-Z0-9.\-_:]+(/.*)?$')
     # Revoke earlier deploy keys of the same base key (new rollout, e.g. via MDM).
     # Off by default: otherwise already distributed extensions would stop reporting immediately.
@@ -336,7 +350,7 @@ def build_extension(
     body: BuildRequest,
     request: Request,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
     """
     Generate a fully configured extension ZIP.
@@ -363,6 +377,7 @@ def build_extension(
     if body.replace_previous:
         db.execute(update(ApiKey).where(ApiKey.parent_id == root.id, ApiKey.is_active == True).values(is_active=False))
 
+    user = access.user
     raw_key = generate_api_key()
     new_key_obj = ApiKey(
         user_id=user.id,
@@ -437,8 +452,8 @@ def build_extension(
 
         # Embed config.js
         config_js = (
-            '// Pastegate – Deployment Config (auto-generated, do not edit)\n'
-            f'const PASTEGATE_CONFIG = {{\n'
+            f'// {PRODUCT_NAME} – Deployment Config (auto-generated, do not edit)\n'
+            'const ANTIPASTAR_CONFIG = {\n'
             f'  server_url: {json.dumps(server_url)},\n'
             f'  api_key:    {json.dumps(raw_key)},\n'
             f'  lang:       {json.dumps(lang)},\n'
@@ -453,7 +468,7 @@ def build_extension(
 
         # Otherwise manifest.json stays unchanged.
         # config.js is loaded by background.js (service worker) via importScripts('config.js')
-        # — content scripts do NOT need it, since there is no PASTEGATE_CONFIG there.
+        # — content scripts do NOT need it, since there is no ANTIPASTAR_CONFIG there.
         # Earlier versions wrongly registered config.js as a content script
         # — that worked, but was semantically wrong and never reached the SW.
 
@@ -468,7 +483,7 @@ def build_extension(
 
     # Rewind BytesIO and send – AFTER the with block
     zip_buffer.seek(0)
-    filename = f'pastegate-extension-{lang}.zip'
+    filename = f'{PRODUCT_SLUG}-extension-{lang}.zip'
     return StreamingResponse(
         zip_buffer,
         media_type='application/zip',
@@ -486,7 +501,7 @@ class SettingsUpdate(BaseModel):
 @router.get('/settings')
 def get_app_settings(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
     return {'default_lang': get_default_lang(db)}
 
@@ -496,8 +511,9 @@ def update_app_settings(
     body: SettingsUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
+    user = access.user
     previous = get_default_lang(db)
     set_default_lang(db, body.default_lang)
     db.add(
@@ -513,20 +529,68 @@ def update_app_settings(
 
 
 # ── Users ─────────────────────────────────────────────────────────
+# Accounts are global; an organisation lists its members (org_members) and
+# grants roles through role_assignments. "role" is the org-wide role of the
+# member in this organisation (viewer: none, device or group assignments only).
+# The organisation always keeps one active admin whose assignment does not
+# expire (scope.is_last_admin).
+
+
+def _assignment_out(a: RoleAssignment) -> dict:
+    return {
+        'id': str(a.id),
+        'user_id': str(a.user_id),
+        'role': a.role.value,
+        'scope_type': a.scope_type,
+        'scope_id': str(a.scope_id) if a.scope_id else None,
+        'granted_by': str(a.granted_by) if a.granted_by else None,
+        'granted_at': a.granted_at.isoformat() if a.granted_at else None,
+        'expires_at': a.expires_at.isoformat() if a.expires_at else None,
+        'note': a.note,
+    }
+
+
+def _org_role(assignments: list[RoleAssignment]) -> str:
+    now = datetime.now(UTC)
+    roles = {a.role for a in assignments if a.scope_type == 'org' and (a.expires_at is None or a.expires_at > now)}
+    for role in (UserRole.itsec, UserRole.infosec, UserRole.admin, UserRole.management, UserRole.dataprivacy):
+        if role in roles:
+            return role.value
+    return UserRole.viewer.value
+
+
+def _audit(db: Session, request: Request, actor: User, action: str, reason: str | None, target: str | None = None):
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action=action,
+            target_hash=target,
+            reason=reason,
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+
+
+def _last_admin_error() -> HTTPException:
+    return HTTPException(status_code=409, detail=_('users.last_admin'))
 
 
 @router.get('/users')
 def list_users(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
-    users = db.scalars(select(User).order_by(User.created_at)).all()
+    users = db.scalars(select(User).order_by(User.created_at, User.id)).all()
+    by_user: dict = {}
+    for a in db.scalars(select(RoleAssignment).order_by(RoleAssignment.granted_at, RoleAssignment.id)).all():
+        by_user.setdefault(a.user_id, []).append(a)
     return [
         {
             'id': str(u.id),
             'username': u.username,
             'email': u.email,
-            'role': u.role.value,
+            'role': _org_role(by_user.get(u.id, [])),
+            'assignments': [_assignment_out(a) for a in by_user.get(u.id, [])],
             'totp_enabled': u.totp_enabled,
             'is_active': u.is_active,
             'created_at': u.created_at.isoformat(),
@@ -536,105 +600,284 @@ def list_users(
     ]
 
 
-# ── User Create / Deactivate ──────────────────────────────────────
+# ── User Create / Role / Deactivate ───────────────────────────────
+
+_ROLE_PATTERN = '^(itsec|infosec|admin|management|dataprivacy|viewer)$'
 
 
 class UserCreate(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     email: str = Field(max_length=256)
     password: str = Field(min_length=12, max_length=256)
-    role: str = Field(pattern='^(itsec|infosec|admin|management|dataprivacy|viewer)$')
+    role: str = Field(pattern=_ROLE_PATTERN)
+
+
+def set_org_role(db: Session, user_id: uuid.UUID, role: UserRole, granted_by: uuid.UUID | None) -> bool:
+    """Make `role` the member's only org-wide role (viewer: none). Device and
+    group assignments stay. Returns False (and changes nothing) when it would
+    remove the last permanent admin. Does not commit."""
+    current = db.scalars(
+        select(RoleAssignment).where(RoleAssignment.user_id == user_id, RoleAssignment.scope_type == 'org')
+    ).all()
+    if role != UserRole.admin and any(a.role == UserRole.admin for a in current) and scope.is_last_admin(db, user_id):
+        return False
+    keep = None
+    for a in current:
+        if a.role == role and a.delegation_id is None and a.expires_at is None and keep is None:
+            keep = a
+        elif a.delegation_id is None:
+            db.delete(a)
+    db.flush()
+    if role != UserRole.viewer and keep is None:
+        db.add(RoleAssignment(user_id=user_id, role=role, scope_type='org', granted_by=granted_by))
+    return True
 
 
 @router.post('/users', status_code=201)
 def create_user(
     body: UserCreate,
+    request: Request,
     db: Session = Depends(get_db),
-    actor=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
+    from app.core import tenancy
     from app.core.security import hash_password
 
-    existing = db.scalar(select(User).where(User.username == body.username))
-    if existing:
+    # Accounts are global: the name and the address are unique across organisations
+    if tenancy.user_id_by_name(db, body.username):
         raise HTTPException(status_code=409, detail=_('users.username_taken'))
+    if tenancy.user_id_by_email(db, body.email):
+        raise HTTPException(status_code=409, detail=_('users.email_taken'))
+    role = UserRole(body.role)
     user = User(
         username=body.username,
         email=body.email,
         password_hash=hash_password(body.password),
-        role=UserRole(body.role),
         is_active=True,
     )
     db.add(user)
+    db.flush()
+    db.add(OrgMember(user_id=user.id))
+    db.flush()
+    set_org_role(db, user.id, role, access.user.id)
+    _audit(db, request, access.user, 'user_created', f'{body.username}: {role.value}')
     db.commit()
-    return {'id': str(user.id), 'username': user.username, 'role': user.role.value}
+    return {'id': str(user.id), 'username': body.username, 'role': role.value}
+
+
+class RoleUpdate(BaseModel):
+    role: str = Field(pattern=_ROLE_PATTERN)
+
+
+def _member(db: Session, user_id: str) -> User:
+    try:
+        uid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail=_('users.not_found')) from None
+    user = db.get(User, uid)  # members of this organisation only
+    if not user:
+        raise HTTPException(status_code=404, detail=_('users.not_found'))
+    return user
+
+
+@router.put('/users/{user_id}/role')
+def update_user_role(
+    user_id: str,
+    body: RoleUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: Access = RequireOrgAdmin,
+):
+    """Set the member's org-wide role in this organisation (viewer: none)."""
+    user = _member(db, user_id)
+    role = UserRole(body.role)
+    if not set_org_role(db, user.id, role, access.user.id):
+        raise _last_admin_error()
+    _audit(db, request, access.user, 'role_changed', f'{user.username}: {role.value}')
+    db.commit()
+    return {'id': str(user.id), 'role': role.value}
 
 
 @router.post('/users/{user_id}/deactivate', status_code=204)
 def deactivate_user(
     user_id: str,
+    request: Request,
     db: Session = Depends(get_db),
-    actor=Depends(require_roles(UserRole.admin)),
+    access: Access = RequireOrgAdmin,
 ):
-    user = db.get(User, user_id)
+    from app.core import tenancy
+
+    actor = access.user
+    user = _member(db, user_id)
+    # Prevent self-lockout
+    if user.id == actor.id:
+        raise HTTPException(status_code=400, detail=_('users.cannot_deactivate_self'))
+    # Accounts are global: one that also belongs to another organisation is not
+    # deactivated from here (remove its roles in this organisation instead);
+    # a suspended organisation counts too
+    if set(tenancy.user_all_org_ids(db, user.id)) - {access.org_id}:
+        raise HTTPException(status_code=409, detail=_('users.member_elsewhere'))
+    # Do not deactivate the last admin (otherwise no admin access is left)
+    if user.is_active and scope.is_last_admin(db, user.id):
+        raise HTTPException(status_code=400, detail=_('users.cannot_deactivate_last_admin'))
+    user.is_active = False
+    _audit(db, request, actor, 'user_deactivated', user.username)
+    db.commit()
+
+
+# ── Role assignments (admin) ──────────────────────────────────────
+
+
+class AssignmentCreate(BaseModel):
+    user_id: uuid.UUID
+    role: str = Field(pattern=_ROLE_PATTERN)
+    scope_type: str = Field(pattern='^(org|group|device)$')
+    scope_id: uuid.UUID | None = None
+    expires_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=256)
+
+
+class AssignmentUpdate(BaseModel):
+    expires_at: datetime | None = None
+
+
+def _scope_exists(db: Session, scope_type: str, scope_id: uuid.UUID | None) -> bool:
+    if scope_type == 'org':
+        return scope_id is None
+    if scope_id is None:
+        return False
+    if scope_type == 'device':
+        return scope.device(db, scope.Scope(all=True), scope_id) is not None
+    return db.get(Group, scope_id) is not None
+
+
+def _aware(ts: datetime | None) -> datetime | None:
+    return ts.replace(tzinfo=UTC) if ts is not None and ts.tzinfo is None else ts
+
+
+@router.get('/role-assignments')
+def list_role_assignments(db: Session = Depends(get_db), access: Access = RequireOrgAdmin):
+    rows = db.scalars(select(RoleAssignment).order_by(RoleAssignment.granted_at, RoleAssignment.id)).all()
+    return [_assignment_out(a) for a in rows]
+
+
+@router.post('/role-assignments', status_code=201)
+def create_role_assignment(
+    body: AssignmentCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: Access = RequireOrgAdmin,
+):
+    from sqlalchemy.exc import IntegrityError
+
+    role = UserRole(body.role)
+    if not scope.valid_grant(role, body.scope_type):
+        raise HTTPException(
+            status_code=422, detail=_('roles.scope_not_allowed', role=role.value, scope=body.scope_type)
+        )
+    if not _scope_exists(db, body.scope_type, body.scope_id):
+        raise HTTPException(status_code=422, detail=_('roles.scope_unknown'))
+    user = db.get(User, body.user_id)
     if not user:
         raise HTTPException(status_code=404, detail=_('users.not_found'))
-    # Prevent self-lockout
-    if str(user.id) == str(actor.id):
-        raise HTTPException(status_code=400, detail=_('users.cannot_deactivate_self'))
-    # Do not deactivate the last active admin (otherwise no admin access is left)
-    if user.role == UserRole.admin and user.is_active:
-        active_admins = (
-            db.scalar(
-                select(func.count()).select_from(User).where(User.role == UserRole.admin, User.is_active == True)  # noqa: E712
-            )
-            or 0
-        )
-        if active_admins <= 1:
-            raise HTTPException(status_code=400, detail=_('users.cannot_deactivate_last_admin'))
-    user.is_active = False
+    a = RoleAssignment(
+        user_id=user.id,
+        role=role,
+        scope_type=body.scope_type,
+        scope_id=body.scope_id,
+        granted_by=access.user.id,
+        expires_at=_aware(body.expires_at),
+        note=body.note,
+    )
+    db.add(a)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_('roles.conflict')) from None
+    _audit(db, request, access.user, 'role_granted', f'{user.username}: {role.value} ({body.scope_type})')
+    db.commit()
+    return _assignment_out(a)
+
+
+def _assignment(db: Session, assignment_id: uuid.UUID) -> RoleAssignment | None:
+    a = db.get(RoleAssignment, assignment_id)
+    return a if a is not None and a.delegation_id is None else None
+
+
+@router.patch('/role-assignments/{assignment_id}')
+def update_role_assignment(
+    assignment_id: uuid.UUID,
+    body: AssignmentUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: Access = RequireOrgAdmin,
+):
+    """Change the expiry of an assignment (null: never expires)."""
+    a = _assignment(db, assignment_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail=_('roles.not_found'))
+    expires_at = _aware(body.expires_at)
+    if (
+        expires_at is not None
+        and a.role == UserRole.admin
+        and a.scope_type == 'org'
+        and a.expires_at is None
+        and scope.is_last_admin(db, a.user_id)
+    ):
+        raise _last_admin_error()
+    a.expires_at = expires_at
+    _audit(db, request, access.user, 'role_updated', f'{a.role.value} ({a.scope_type}): expires {expires_at}')
+    db.commit()
+    return _assignment_out(a)
+
+
+@router.delete('/role-assignments/{assignment_id}', status_code=204)
+def delete_role_assignment(
+    assignment_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: Access = RequireOrgAdmin,
+):
+    a = _assignment(db, assignment_id)
+    if a is None:
+        return
+    if (
+        a.role == UserRole.admin
+        and a.scope_type == 'org'
+        and a.expires_at is None
+        and scope.is_last_admin(db, a.user_id)
+    ):
+        raise _last_admin_error()
+    _audit(db, request, access.user, 'role_revoked', f'{a.role.value} ({a.scope_type})')
+    db.delete(a)
     db.commit()
 
 
 # ── Viewer endpoints ──────────────────────────────────────────────
-# A viewer only sees events from their own devices (via device_hash)
+# A viewer only sees events of the devices of their assignments. A member
+# without assignments is a viewer without devices: an empty state, nothing of
+# the organisation.
 
 
 @router.get('/viewer/events')
 def viewer_events(
     db: Session = Depends(get_db),
-    # Only viewers (their own assigned devices) + ITSEC roles (itsec/infosec/admin).
+    # Viewers (their own devices) and itsec/infosec/admin (their scope).
     # management/dataprivacy intentionally get NO raw event data through this path
     # — consistent with the role policy of list_events.
-    user: User = Depends(require_roles(UserRole.viewer, *ITSEC_ROLES)),
+    access: Access = Depends(require('events.own')),
 ):
-    """
-    A viewer only sees events from their assigned devices.
-    Assignment happens automatically via the extension device hash or manually by an admin.
-    """
-    from app.models.models import ViewerDeviceAssignment
-
-    if user.role == UserRole.viewer:
-        # Fetch assigned devices
-        assignments = db.scalars(select(ViewerDeviceAssignment).where(ViewerDeviceAssignment.user_id == user.id)).all()
-
-        if not assignments:
-            return {'items': [], 'note': _('viewer.no_devices')}
-
-        device_ids = [a.device_id for a in assignments]
-        items = db.scalars(
-            select(PasteEvent)
-            .where(PasteEvent.device_id.in_(device_ids))
-            .order_by(PasteEvent.ts.desc(), PasteEvent.id)
-            .limit(200)
-        ).all()
-    else:
-        items = db.scalars(select(PasteEvent).order_by(PasteEvent.ts.desc(), PasteEvent.id).limit(50)).all()
+    s = access.scope('events.own')
+    if s.empty:
+        return {'items': [], 'note': _('viewer.no_devices'), 'no_devices': True}
+    items = db.scalars(scope.events(s).order_by(PasteEvent.ts.desc(), PasteEvent.id).limit(50 if s.all else 200)).all()
 
     # Load findings for all events in ONE query (no N+1).
     findings_map: dict = {}
     if items:
         event_ids = [ev.id for ev in items]
-        for f in db.scalars(select(EventFinding).where(EventFinding.event_id.in_(event_ids))).all():
+        for f in scope.findings_of(db, s, event_ids):
             findings_map.setdefault(f.event_id, []).append(f)
 
     result = []
@@ -647,32 +890,58 @@ def viewer_events(
                 'findings': [{'rule_id': f.rule_id, 'severity': f.severity} for f in findings_map.get(ev.id, [])],
             }
         )
-    return {'items': result}
+    return {'items': result, 'no_devices': False}
 
 
 # ── Viewer device assignment ──────────────────────────────────────
+# Device-scoped viewer assignments (role_assignments). admin manages all of
+# them; itsec/infosec only for devices inside their own scope. The target must
+# be a viewer: a member without an org-wide or group role in this organisation.
+
+RequireViewerManager = require('viewers.manage')
 
 
 class AssignDeviceRequest(BaseModel):
     user_id: str
     device_id: str
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=256)
+
+
+def _viewer_assignments(s: scope.Scope):
+    return select(RoleAssignment).where(
+        RoleAssignment.role == UserRole.viewer,
+        RoleAssignment.scope_type == 'device',
+        s.clause(RoleAssignment.scope_id),
+    )
+
+
+def _is_viewer(db: Session, user_id: uuid.UUID) -> bool:
+    """No other role in force (an expired assignment grants nothing)."""
+    return (
+        db.scalar(
+            select(RoleAssignment.id).where(
+                RoleAssignment.user_id == user_id, RoleAssignment.role != UserRole.viewer, scope.active_assignment()
+            )
+        )
+        is None
+    )
 
 
 @router.get('/viewer-assignments')
 def list_assignments(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access: Access = Depends(RequireViewerManager),
 ):
-    from app.models.models import ViewerDeviceAssignment
-
-    items = db.scalars(select(ViewerDeviceAssignment)).all()
+    items = db.scalars(
+        _viewer_assignments(access.scope('viewers.manage')).order_by(RoleAssignment.granted_at, RoleAssignment.id)
+    ).all()
     return [
         {
             'id': str(a.id),
             'user_id': str(a.user_id),
-            'device_id': str(a.device_id),
-            'assigned_at': a.assigned_at.isoformat(),
+            'device_id': str(a.scope_id),
+            'assigned_at': a.granted_at.isoformat() if a.granted_at else None,
+            'expires_at': a.expires_at.isoformat() if a.expires_at else None,
             'note': a.note,
         }
         for a in items
@@ -682,28 +951,30 @@ def list_assignments(
 @router.get('/viewer-assignments/viewers')
 def list_assignable_viewers(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access: Access = Depends(RequireViewerManager),
 ):
-    """Active viewer accounts for the assignment page: id and username only
-    (the full user list stays admin-only)."""
-    viewers = db.scalars(
-        select(User).where(User.role == UserRole.viewer, User.is_active.is_(True)).order_by(User.username)
-    ).all()
+    """Active viewers of this organisation for the assignment page: id and
+    username only (the full user list stays admin-only)."""
+    other_role = (
+        select(RoleAssignment.id)
+        .where(RoleAssignment.user_id == User.id, RoleAssignment.role != UserRole.viewer, scope.active_assignment())
+        .exists()
+    )
+    viewers = db.scalars(select(User).where(User.is_active.is_(True), ~other_role).order_by(User.username)).all()
     return [{'id': str(v.id), 'username': v.username} for v in viewers]
 
 
-def _audit_assignment(db: Session, request: Request, actor: User, action: str, assignment) -> None:
+def _audit_assignment(db: Session, request: Request, actor: User, action: str, a: RoleAssignment) -> None:
     """Audit entry for a viewer assignment: device hash as target, viewer name as reason."""
-    device = db.get(Device, assignment.device_id)
-    viewer = db.get(User, assignment.user_id)
-    db.add(
-        AuditLog(
-            actor_id=actor.id,
-            action=action,
-            target_hash=device.device_hash if device else None,
-            reason=f'viewer: {viewer.username}' if viewer else None,
-            ip_address=request.client.host if request.client else None,
-        )
+    device = scope.device(db, scope.Scope(all=True), a.scope_id)
+    viewer = db.get(User, a.user_id)
+    _audit(
+        db,
+        request,
+        actor,
+        action,
+        f'viewer: {viewer.username}' if viewer else None,
+        device.device_hash if device else None,
     )
 
 
@@ -712,32 +983,36 @@ def assign_device(
     body: AssignDeviceRequest,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access: Access = Depends(RequireViewerManager),
 ):
-    import uuid as _uuid
-
     from sqlalchemy.exc import IntegrityError
 
-    from app.models.models import ViewerDeviceAssignment
-
     try:
-        user_uuid = _uuid.UUID(body.user_id)
-        device_uuid = _uuid.UUID(body.device_id)
+        user_uuid = uuid.UUID(body.user_id)
+        device_uuid = uuid.UUID(body.device_id)
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(status_code=422, detail=_('assignments.invalid_ids')) from None
-    assignment = ViewerDeviceAssignment(
-        user_id=user_uuid,
-        device_id=device_uuid,
-        assigned_by=actor.id,
+    # Unknown user, device outside the caller's scope or unknown: as a conflict (0.2)
+    device = scope.device(db, access.scope('viewers.manage'), device_uuid)
+    viewer = db.get(User, user_uuid)
+    if device is None or viewer is None:
+        raise HTTPException(status_code=409, detail=_('assignments.conflict'))
+    if not _is_viewer(db, viewer.id):
+        raise HTTPException(status_code=422, detail=_('assignments.not_a_viewer'))
+    assignment = RoleAssignment(
+        user_id=viewer.id,
+        role=UserRole.viewer,
+        scope_type='device',
+        scope_id=device.id,
+        granted_by=access.user.id,
         note=body.note,
     )
     db.add(assignment)
     try:
         db.flush()
-        _audit_assignment(db, request, actor, 'viewer_assigned', assignment)
+        _audit_assignment(db, request, access.user, 'viewer_assigned', assignment)
         db.commit()
     except IntegrityError:
-        # Duplicate assignment (unique constraint) OR unknown user_id/device_id (FK).
         db.rollback()
         raise HTTPException(status_code=409, detail=_('assignments.conflict')) from None
     return {'id': str(assignment.id)}
@@ -748,18 +1023,15 @@ def remove_assignment(
     assignment_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access: Access = Depends(RequireViewerManager),
 ):
-    import uuid as _uuid
-
-    from app.models.models import ViewerDeviceAssignment
-
     try:
-        aid = _uuid.UUID(assignment_id)
+        aid = uuid.UUID(assignment_id)
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(status_code=422, detail=_('assignments.invalid_id')) from None
-    a = db.get(ViewerDeviceAssignment, aid)
+    # Outside the caller's scope: as unknown (no-op)
+    a = db.scalar(_viewer_assignments(access.scope('viewers.manage')).where(RoleAssignment.id == aid))
     if a:
-        _audit_assignment(db, request, user, 'viewer_unassigned', a)
+        _audit_assignment(db, request, access.user, 'viewer_unassigned', a)
         db.delete(a)
         db.commit()

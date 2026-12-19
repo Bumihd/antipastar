@@ -42,7 +42,10 @@ def test_parse_accept_language(header, expected):
 
 
 def test_translate_fallbacks(monkeypatch):
-    assert translate('auth.forbidden_role', 'fr', roles='admin') == 'Accès refusé. Rôle requis : admin'
+    assert (
+        translate('roles.scope_not_allowed', 'fr', role='admin', scope='group')
+        == 'Le rôle admin ne peut pas avoir la portée group.'
+    )
     assert translate('does.not.exist', 'de') == 'does.not.exist'
     # Missing key in a language → en
     monkeypatch.setitem(i18n.catalog('es'), 'errors.internal', '')
@@ -65,11 +68,11 @@ def test_401_message_translated(client, lang, expected):
     assert r.json()['detail'] == expected
 
 
-def test_role_list_is_variable(client, make_user, login):
+def test_forbidden_is_translated(client, make_user, login):
     headers = login(make_user(UserRole.viewer).username)
     r = client.get('/api/v1/admin/api-keys', headers={**headers, 'Accept-Language': 'es'})
     assert r.status_code == 403
-    assert r.json()['detail'] == 'Acceso denegado. Rol requerido: admin'
+    assert r.json()['detail'] == 'Acceso denegado: su rol no lo permite aquí.'
 
 
 def test_login_error_translated(client, make_user):
@@ -188,7 +191,7 @@ def test_build_extension_lang(client, make_user, login):
 
     client.put('/api/v1/admin/settings', headers=headers, json={'default_lang': 'fr'})
     lang, disposition = _build_lang(client, headers, base['id'])
-    assert lang == 'fr' and 'pastegate-extension-fr.zip' in disposition
+    assert lang == 'fr' and 'antipastar-extension-fr.zip' in disposition
 
     assert _build_lang(client, headers, base['id'], lang='es')[0] == 'es'
     assert _build_lang(client, headers, base['id'], lang=None)[0] == 'fr'

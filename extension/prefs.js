@@ -1,12 +1,12 @@
-// Pastegate – prefs.js
+// Antipastar – prefs.js
 // The user's own settings (options page) and how they combine with the policy.
 // Loaded by the content scripts, the options page, the popup and the onboarding
 // page; no chrome.* access, so it is testable in Node (tests/detect.test.js).
 //
 // Storage (nothing leaves the device):
-//   storage.sync  pg_prefs   { sites: { <host or *.domain>: <until ms | 0 = always> },
+//   storage.sync  ap_prefs   { sites: { <host or *.domain>: <until ms | 0 = always> },
 //                              off_categories: [<category>], min_severity: 'low'|'medium'|'high'|'critical' }
-//   storage.local pg_history [{ ts, host, action, rules: [{ id, severity, name? }] }]  newest first
+//   storage.local ap_history [{ ts, host, action, rules: [{ id, severity, name? }] }]  newest first
 //
 // Precedence – the organisation always wins:
 //   - enforce or allow_bypass=false: no local setting may weaken protection
@@ -15,21 +15,26 @@
 //     a local exception never applies there, nor do local categories or the threshold
 //   - organisation detection rules (custom rules) are always active, also while the
 //     user has paused protection in the popup (that pauses only the built-in rules)
+//
+// Up to 0.2 (product name Pastegate) the keys were pg_prefs, pg_history and
+// pg_policy; see migrateLegacyStorage below.
 
-const PG_PREFS_KEY = 'pg_prefs';
-const PG_HISTORY_KEY = 'pg_history';
-const PG_HISTORY_MAX = 50;
+const AP_PREFS_KEY = 'ap_prefs';
+const AP_HISTORY_KEY = 'ap_history';
+// Effective mode and policy, written by background.js (storage.local)
+const AP_POLICY_KEY = 'ap_policy';
+const AP_HISTORY_MAX = 50;
 // Upper bound for local site exceptions (storage.sync has a per-item quota)
-const PG_SITES_MAX = 200;
-const PG_HOUR_MS = 60 * 60 * 1000;
-const PG_SEVERITIES = ['critical', 'high', 'medium', 'low'];
-const PG_HISTORY_ACTIONS = ['blocked', 'blocked_hard', 'allowed'];
+const AP_SITES_MAX = 200;
+const AP_HOUR_MS = 60 * 60 * 1000;
+const AP_SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const AP_HISTORY_ACTIONS = ['blocked', 'blocked_hard', 'allowed'];
 // Clock skew allowed between synced devices for an "off for 1 hour" end time
-const PG_SKEW_MS = 5 * 60 * 1000;
+const AP_SKEW_MS = 5 * 60 * 1000;
 
 // Categories of the built-in rules (IDs as in content.js RULES). Every built-in
 // rule belongs to exactly one category (checked by tests/detect.test.js).
-const PG_CATEGORIES = {
+const AP_CATEGORIES = {
   cloud: [
     'aws_access_key',
     'aws_secret_key',
@@ -140,12 +145,12 @@ const PG_CATEGORIES = {
   ],
 };
 
-const _pgCategoryOf = {};
-for (const [cat, ids] of Object.entries(PG_CATEGORIES)) for (const id of ids) _pgCategoryOf[id] = cat;
+const _apCategoryOf = {};
+for (const [cat, ids] of Object.entries(AP_CATEGORIES)) for (const id of ids) _apCategoryOf[id] = cat;
 
 // Category of a built-in rule; null for organisation rules and unknown IDs.
 function categoryOf(ruleId) {
-  return _pgCategoryOf[ruleId] || null;
+  return _apCategoryOf[ruleId] || null;
 }
 
 function defaultPrefs() {
@@ -153,7 +158,7 @@ function defaultPrefs() {
 }
 
 // Cleans stored prefs: unknown categories and severities are dropped, and at
-// most PG_SITES_MAX site exceptions are kept (the first ones in sorted order,
+// most AP_SITES_MAX site exceptions are kept (the first ones in sorted order,
 // so every device keeps the same ones).
 function normalizePrefs(raw) {
   const p = defaultPrefs();
@@ -166,13 +171,13 @@ function normalizePrefs(raw) {
     }
     const kept = Object.keys(sites)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      .slice(0, PG_SITES_MAX);
+      .slice(0, AP_SITES_MAX);
     for (const h of kept) p.sites[h] = sites[h];
   }
   if (Array.isArray(raw.off_categories)) {
-    p.off_categories = raw.off_categories.filter(c => Object.hasOwn(PG_CATEGORIES, c));
+    p.off_categories = raw.off_categories.filter(c => Object.hasOwn(AP_CATEGORIES, c));
   }
-  if (PG_SEVERITIES.includes(raw.min_severity)) p.min_severity = raw.min_severity;
+  if (AP_SEVERITIES.includes(raw.min_severity)) p.min_severity = raw.min_severity;
   return p;
 }
 
@@ -221,7 +226,7 @@ function prefsLocked(policy) {
 // future, but at most one hour (plus clock skew) ahead. A later end time cannot
 // come from the options page and is treated as expired.
 function siteExceptionActive(until, now = Date.now()) {
-  return until === 0 || (until > now && until <= now + PG_HOUR_MS + PG_SKEW_MS);
+  return until === 0 || (until > now && until <= now + AP_HOUR_MS + AP_SKEW_MS);
 }
 
 // Active local exception for a host: { pattern, until } (until 0 = always) or null.
@@ -278,7 +283,7 @@ function orgRulesPresent({ customRules, domainRules }) {
 }
 
 // Popup status: 'active' | 'paused' | 'paused_org'. policy is storage.local
-// pg_policy (absent: not written by background.js yet). Paused shows only once the
+// ap_policy (absent: not written by background.js yet). Paused shows only once the
 // organisation's values are known; until then content.js keeps the built-in rules
 // active (see builtinRulesActive), and so does the status.
 function popupStatus({ enabled, policy, orgRules }) {
@@ -291,13 +296,13 @@ function popupStatus({ enabled, policy, orgRules }) {
 // (custom: true, whatever their rule ID) and unknown IDs are never filtered.
 function filterFindings(findings, prefs) {
   const off = new Set((prefs && prefs.off_categories) || []);
-  const min = PG_SEVERITIES.indexOf((prefs && prefs.min_severity) || 'low');
+  const min = AP_SEVERITIES.indexOf((prefs && prefs.min_severity) || 'low');
   return findings.filter(f => {
     if (f.custom) return true;
     const cat = categoryOf(f.id);
     if (!cat) return true;
     if (off.has(cat)) return false;
-    const sev = PG_SEVERITIES.indexOf(f.severity);
+    const sev = AP_SEVERITIES.indexOf(f.severity);
     return sev === -1 || sev <= min;
   });
 }
@@ -320,9 +325,9 @@ function historyEntry({ ts, host, action, findings }) {
 // known action, sane host, time not in the future, rules with a string ID and a
 // known severity. Returns null when nothing valid is left.
 function sanitizeHistoryEntry(raw, now = Date.now()) {
-  if (!raw || typeof raw !== 'object' || !PG_HISTORY_ACTIONS.includes(raw.action)) return null;
+  if (!raw || typeof raw !== 'object' || !AP_HISTORY_ACTIONS.includes(raw.action)) return null;
   const rules = (Array.isArray(raw.rules) ? raw.rules : []).filter(
-    r => r && typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64 && PG_SEVERITIES.includes(r.severity),
+    r => r && typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64 && AP_SEVERITIES.includes(r.severity),
   );
   if (rules.length === 0) return null;
   const ts = Number(raw.ts);
@@ -340,18 +345,77 @@ function sanitizeHistoryEntry(raw, now = Date.now()) {
 }
 
 function addToHistory(history, entry) {
-  return [entry, ...(Array.isArray(history) ? history : [])].slice(0, PG_HISTORY_MAX);
+  return [entry, ...(Array.isArray(history) ? history : [])].slice(0, AP_HISTORY_MAX);
+}
+
+// ── Compatibility with 0.2 and older (product name Pastegate) ─────
+// Storage keys before the rename. The extension ID stays the same, so an update
+// in place finds the old keys. background.js moves them once (migrateLegacyStorage);
+// until that has run, readers fall back to the old key (storedValue).
+// The old sync key stays: other devices of the same browser profile may still run
+// an old version and read it. Remove pg_prefs and this fallback in 0.4.
+const AP_LEGACY_STORAGE = [
+  { area: 'sync', from: 'pg_prefs', to: AP_PREFS_KEY, keep: true },
+  { area: 'local', from: 'pg_history', to: AP_HISTORY_KEY },
+  { area: 'local', from: 'pg_policy', to: AP_POLICY_KEY },
+];
+
+// The keys to read for the given keys: each new key plus its old name.
+function withLegacyKeys(keys) {
+  const old = AP_LEGACY_STORAGE.filter(m => keys.includes(m.to)).map(m => m.from);
+  return [...keys, ...old];
+}
+
+// Value of a new key from a storage read made with withLegacyKeys; the old key
+// counts only while the new one is not stored (null or absent).
+function storedValue(data, key) {
+  const value = data ? data[key] : undefined;
+  if (value !== undefined && value !== null) return value;
+  const legacy = AP_LEGACY_STORAGE.find(m => m.to === key);
+  return legacy && data && data[legacy.from] !== undefined ? data[legacy.from] : value;
+}
+
+// Copies each old key to its new name when the new one is missing, then removes
+// the old local keys. Idempotent. storage = { sync, local } with the promise API of
+// chrome.storage; an error (e.g. quota) propagates before anything is removed.
+async function migrateLegacyStorage(storage) {
+  for (const area of ['sync', 'local']) {
+    const moves = AP_LEGACY_STORAGE.filter(m => m.area === area);
+    const data = (await storage[area].get(moves.flatMap(m => [m.from, m.to]))) || {};
+    const copy = {};
+    for (const m of moves) {
+      if (data[m.from] !== undefined && data[m.to] === undefined) copy[m.to] = data[m.from];
+    }
+    if (Object.keys(copy).length > 0) await storage[area].set(copy);
+    const drop = moves.filter(m => !m.keep && data[m.from] !== undefined).map(m => m.from);
+    if (drop.length > 0) await storage[area].remove(drop);
+  }
+}
+
+// Build configuration embedded by the dashboard (config.js). Builds from before the
+// rename define PASTEGATE_CONFIG; an admin may have copied only the new code into
+// the folder of an old build. The new name wins.
+function buildConfig() {
+  if (typeof ANTIPASTAR_CONFIG !== 'undefined' && ANTIPASTAR_CONFIG) return ANTIPASTAR_CONFIG;
+  if (typeof PASTEGATE_CONFIG !== 'undefined' && PASTEGATE_CONFIG) return PASTEGATE_CONFIG;
+  return null;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    PG_PREFS_KEY,
-    PG_HISTORY_KEY,
-    PG_HISTORY_MAX,
-    PG_SITES_MAX,
-    PG_HOUR_MS,
-    PG_SEVERITIES,
-    PG_CATEGORIES,
+    AP_PREFS_KEY,
+    AP_HISTORY_KEY,
+    AP_POLICY_KEY,
+    AP_LEGACY_STORAGE,
+    withLegacyKeys,
+    storedValue,
+    migrateLegacyStorage,
+    buildConfig,
+    AP_HISTORY_MAX,
+    AP_SITES_MAX,
+    AP_HOUR_MS,
+    AP_SEVERITIES,
+    AP_CATEGORIES,
     categoryOf,
     defaultPrefs,
     normalizePrefs,

@@ -11,7 +11,7 @@ const fr: Messages = {
   audit_actor_system: 'Système',
   apiaccess_h1: 'Accès API',
   apiaccess_intro:
-    'Intégrez les chiffres Pastegate à vos propres tableaux de bord – Grafana, Jira, Power BI ou scripts. Créez un jeton personnel et envoyez-le dans un en-tête Bearer.',
+    'Intégrez les chiffres {product} à vos propres tableaux de bord – Grafana, Jira, Power BI ou scripts. Créez un jeton personnel et envoyez-le dans un en-tête Bearer.',
   apiaccess_docs_link: "Documentation de l'API →",
   apiaccess_copy: 'Copier',
   apiaccess_new_h2: 'Nouveau jeton',
@@ -59,13 +59,13 @@ const fr: Messages = {
   assign_note_placeholder: 'Note (facultative, p. ex. portable commercial)',
   assign_dev_events: '{count} événements',
   assign_no_devices:
-    "Aucun appareil enregistré pour le moment. Les appareils sont enregistrés automatiquement dès que l'extension Pastegate envoie son premier événement.",
+    "Aucun appareil enregistré pour le moment. Les appareils sont enregistrés automatiquement dès que l'extension {product} envoie son premier événement.",
   assign_no_viewers:
     "Aucun compte lecteur disponible. Créez d'abord un compte avec le rôle « viewer » sous Utilisateurs -> Créer un utilisateur.",
   settings_enabled: 'Activé',
   settings_disabled: 'Désactivé',
   settings_azure_rolemap:
-    'Mappage des rôles : les groupes Azure AD sont automatiquement associés aux rôles Pastegate. Noms des groupes :',
+    'Mappage des rôles : les groupes Azure AD sont automatiquement associés aux rôles {product}. Noms des groupes :',
   settings_ldap_rolemap_pre: 'Mappage des rôles via les groupes AD :',
   settings_ldap_rolemap_post: "etc. L'appartenance est vérifiée à la connexion.",
   settings_ldap_phase2:
@@ -88,6 +88,7 @@ const fr: Messages = {
   nav_2fa: 'Configurer la 2FA',
   nav_assignments: 'Attribution des appareils',
   nav_logout: 'Se déconnecter',
+  credit_by: 'par',
   sec_overview: "Vue d'ensemble",
   sec_security: 'Sécurité',
   sec_reporting: 'Rapports',
@@ -280,7 +281,7 @@ const fr: Messages = {
   build_key_recommendation: 'Recommandation : une clé dédiée par service ou groupe de déploiement.',
   build_server_url: 'URL du serveur',
   build_url_mode_auto: 'Automatique (depuis .env, avec détection automatique HTTPS)',
-  build_url_mode_https_domain: 'HTTPS + domaine (p. ex. https://pastegate.company.com)',
+  build_url_mode_https_domain: 'HTTPS + domaine (p. ex. https://antipastar.company.com)',
   build_url_mode_http_domain: 'HTTP + domaine (tests internes uniquement !)',
   build_url_mode_https_ip: 'HTTPS + adresse IP (avec certificat autosigné)',
   build_url_mode_http_ip: 'HTTP + adresse IP (p. ex. http://10.0.0.10)',
@@ -322,7 +323,7 @@ const fr: Messages = {
   assign_empty: 'Aucune attribution.',
   devices_empty: 'Aucun appareil enregistré pour le moment.',
   twofa_compatible: 'Compatible avec',
-  viewer_intro: 'Pastegate protège vos données.',
+  viewer_intro: '{product} protège vos données.',
   viewer_all_clear: 'Tout est en ordre',
   assign_err_pick_both: 'Veuillez sélectionner un utilisateur et un appareil.',
   settings_section_data: 'Conservation des données',
@@ -335,7 +336,7 @@ const fr: Messages = {
     'Lorsque vous tentez de coller des informations sensibles (mots de passe, clés API, numéros de carte bancaire) dans un site web, elles sont détectées et vous êtes averti. Ces événements sont consignés ici – visibles uniquement par vous.',
   viewer_stat_total: 'Total des événements',
   viewer_recent: 'Événements récents',
-  viewer_no_events: 'Aucun événement – Pastegate est actif et vous protège.',
+  viewer_no_events: 'Aucun événement – {product} est actif et vous protège.',
   viewer_unknown_rule: 'Règle inconnue',
   status_ignored: 'Ignoré',
   status_blocked: 'Bloqué',
@@ -354,7 +355,7 @@ const fr: Messages = {
   setup_subtitle: "Créez le premier compte administrateur et configurez la liaison avec l'extension.",
   setup_step_token: 'Jeton de configuration',
   setup_token_hint:
-    "Le jeton a été affiché dans le terminal à la fin de l'installation (fichier /var/lib/pastegate/SETUP_TOKEN).",
+    "Le jeton a été affiché dans le terminal à la fin de l'installation (fichier /var/lib/antipastar/SETUP_TOKEN).",
   setup_token_label: 'SETUP_TOKEN',
   setup_step_admin: 'Créer le compte administrateur',
   setup_username: "Nom d'utilisateur",
@@ -593,7 +594,7 @@ const fr: Messages = {
   siem_delete_confirm:
     "Supprimer l'intégration « {name} » ? Sa file d'attente est supprimée avec elle : {n} documents en attente sont abandonnés et ne seront jamais livrés.",
   siem_test_queued:
-    "Événement de test pour « {name} » mis en file d'attente ; il est livré en quelques secondes. Cherchez le dataset pastegate.test dans le SIEM.",
+    "Événement de test pour « {name} » mis en file d'attente ; il est livré en quelques secondes. Cherchez le dataset antipastar.test dans le SIEM.",
   siem_paused_until: "En pause après des livraisons échouées jusqu'à {time}",
   siem_failures: '{n} livraisons échouées de suite',
   siem_insecure: 'Non chiffré (TCP/UDP) : les événements sont envoyés en clair',
@@ -670,9 +671,21 @@ const fr: Messages = {
   siem_hint_tls_server_name: "Nom vérifié dans le certificat du serveur. Vide : l'hôte.",
   siem_hint_tls_client_cert_pem: 'Pour le TLS mutuel. Nécessite la clé privée ci-dessous.',
   siem_hint_filename:
-    'Un simple nom de fichier se terminant par .jsonl, écrit dans SIEM_FILE_DIR sur le serveur (par défaut /var/log/pastegate).',
+    'Un simple nom de fichier se terminant par .jsonl, écrit dans SIEM_FILE_DIR sur le serveur (par défaut /var/log/antipastar).',
   siem_hint_endpoint:
     "Point de terminaison d'ingestion des journaux du data collection endpoint ou de la règle, https://<host> sans chemin.",
+  login_org_choose: 'Choisissez une organisation',
+  login_btn_org: 'Continuer',
+  org_switch_label: 'Organisation',
+  org_switch_failed: "Impossible de changer d'organisation.",
+  users_single_admin:
+    "Cette organisation n'a qu'un seul administrateur. Donnez le rôle d'administrateur à une deuxième personne pour que personne ne soit bloqué.",
+  assign_expires: 'expire le {date}',
+  viewer_empty_title: 'Aucun appareil ne vous est encore attribué',
+  viewer_empty_body:
+    "Vos événements apparaîtront ici dès qu'un administrateur aura attribué votre appareil à votre compte. Contactez votre équipe de sécurité informatique si vous attendiez des données.",
+  setup_org_name: "Nom de l'organisation (facultatif)",
+  setup_org_name_hint: 'Affiché dans le tableau de bord. Vous pouvez garder le nom actuel.',
 }
 
 export default fr

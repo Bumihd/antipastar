@@ -3,7 +3,7 @@
 Generated with the renderer of the server (`render` and `to_sentinel` in
 `backend/app/siem/schema.py`, `format_message` and `frame` in
 `backend/app/siem/transports/syslog.py`). All values are fake. `SERVER_URL` is
-`https://pastegate.example.com`; all three events come from the same device.
+`https://antipastar.example.com`; all three events come from the same device.
 
 | File | Content |
 |---|---|

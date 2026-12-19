@@ -120,7 +120,7 @@ def ingest_batch(
     Events whose event_id is already stored for the device are skipped and not
     counted again, so the extension can safely retry a batch.
     """
-    device_hash = hash_device_id(payload.device_id)
+    device_hash = hash_device_id(db, payload.device_id)
 
     if ratelimit.hit(db, f'ingest:{api_key.id}', _INGEST_MAX, _INGEST_WINDOW):
         raise _rate_limited(ratelimit.retry_after(_INGEST_WINDOW))
@@ -142,8 +142,8 @@ def ingest_batch(
         db.flush()
 
     identity = (payload.identity or '').strip()
-    if identity and decrypt_identity(device.identity_enc) != identity:
-        device.identity_enc = encrypt_identity(identity)
+    if identity and decrypt_identity(db, device.identity_enc) != identity:
+        device.identity_enc = encrypt_identity(db, identity)
 
     rows: list[dict] = []
     findings_by_event: dict[uuid.UUID, list[FindingIn]] = {}
@@ -222,6 +222,9 @@ def ingest_batch(
 
     device.last_seen = now
     device.event_count = (device.event_count or 0) + accepted
+    # Flush the device update here: enqueue() opens a savepoint, which flushes
+    # first, and would report a failure of this update as a SIEM error.
+    db.flush()
     # Same transaction: an event is stored and queued for the SIEM, or neither
     siem_outbox.enqueue(db, siem_records)
     db.commit()

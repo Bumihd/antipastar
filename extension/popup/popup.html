@@ -1,230 +1,397 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pastegate</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Antipastar</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
 
-    body {
-      width: 300px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-      font-size: 13px;
-      background: #0a0a0a;
-      color: #e4e4e7;
-    }
+      body {
+        width: 300px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        font-size: 13px;
+        background: #0a0a0a;
+        color: #e4e4e7;
+      }
 
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .logo {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 15px;
-      font-weight: 500;
-      letter-spacing: -0.2px;
-    }
-    .logo .word span { color: #22c55e; }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: -0.2px;
+      }
+      .logo .word span {
+        color: #22c55e;
+      }
 
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .status-group { display: flex; align-items: center; gap: 7px; }
-    .status-dot {
-      width: 7px; height: 7px; border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 6px rgba(34,197,94,0.5);
-    }
-    .status-dot.off { background: #52525b; box-shadow: none; }
-    .status-text { font-size: 12px; color: #71717a; }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .status-group {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #22c55e;
+        box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+      }
+      .status-dot.off {
+        background: #52525b;
+        box-shadow: none;
+      }
+      .status-text {
+        font-size: 12px;
+        color: #71717a;
+      }
 
-    .switch { position: relative; width: 36px; height: 20px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute; inset: 0;
-      background: #27272a; border-radius: 10px;
-      cursor: pointer; transition: background .2s;
-    }
-    .slider::before {
-      content: ''; position: absolute;
-      width: 14px; height: 14px;
-      left: 3px; bottom: 3px;
-      background: #71717a; border-radius: 50%;
-      transition: transform .2s, background .2s;
-    }
-    .switch input:checked + .slider { background: rgba(34,197,94,0.2); }
-    .switch input:checked + .slider::before { transform: translateX(16px); background: #22c55e; }
-    .switch input:disabled + .slider { cursor: not-allowed; opacity: 0.6; }
-    .toggle-ctl { display: flex; align-items: center; gap: 8px; }
-    .managed {
-      font-size: 11px; font-weight: 500; color: #f59e0b;
-      border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.1);
-      border-radius: 4px; padding: 1px 6px;
-    }
-    .managed[hidden] { display: none; }
+      .switch {
+        position: relative;
+        width: 36px;
+        height: 20px;
+      }
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: #27272a;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      .slider::before {
+        content: '';
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        left: 3px;
+        bottom: 3px;
+        background: #71717a;
+        border-radius: 50%;
+        transition:
+          transform 0.2s,
+          background 0.2s;
+      }
+      .switch input:checked + .slider {
+        background: rgba(34, 197, 94, 0.2);
+      }
+      .switch input:checked + .slider::before {
+        transform: translateX(16px);
+        background: #22c55e;
+      }
+      .switch input:disabled + .slider {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
+      .toggle-ctl {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .managed {
+        font-size: 11px;
+        font-weight: 500;
+        color: #f59e0b;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        background: rgba(245, 158, 11, 0.1);
+        border-radius: 4px;
+        padding: 1px 6px;
+      }
+      .managed[hidden] {
+        display: none;
+      }
 
-    .stats {
-      display: grid; grid-template-columns: 1fr 1fr;
-      gap: 1px; background: rgba(255,255,255,0.08);
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .stat {
-      background: #0a0a0a;
-      padding: 14px 16px;
-      text-align: center;
-    }
-    .stat-num { font-size: 24px; font-weight: 700; color: #fff; line-height: 1; }
-    .stat-lbl { font-size: 10px; color: #52525b; margin-top: 4px;
-      text-transform: uppercase; letter-spacing: .5px; }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1px;
+        background: rgba(255, 255, 255, 0.08);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .stat {
+        background: #0a0a0a;
+        padding: 14px 16px;
+        text-align: center;
+      }
+      .stat-num {
+        font-size: 24px;
+        font-weight: 700;
+        color: #fff;
+        line-height: 1;
+      }
+      .stat-lbl {
+        font-size: 10px;
+        color: #52525b;
+        margin-top: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
 
-    .server-section {
-      padding: 12px 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .section-title {
-      font-size: 10px; font-weight: 600; color: #52525b;
-      text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px;
-    }
-    .server-row {
-      display: flex; align-items: center; gap: 8px;
-      padding: 8px 10px;
-      background: #111; border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 6px; font-size: 12px;
-    }
-    .server-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-    .server-dot.connected    { background: #22c55e; }
-    .server-dot.disconnected { background: #52525b; }
-    .server-url-text {
-      color: #71717a; flex: 1;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
+      .server-section {
+        padding: 12px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .section-title {
+        font-size: 10px;
+        font-weight: 600;
+        color: #52525b;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 8px;
+      }
+      .server-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        background: #111;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      .server-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .server-dot.connected {
+        background: #22c55e;
+      }
+      .server-dot.disconnected {
+        background: #52525b;
+      }
+      .server-url-text {
+        color: #71717a;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
 
-    .queue-row {
-      padding: 6px 16px 10px;
-      font-size: 11px; color: #52525b; text-align: center;
-    }
+      .queue-row {
+        padding: 6px 16px 10px;
+        font-size: 11px;
+        color: #52525b;
+        text-align: center;
+      }
 
-    .identity-row {
-      padding: 8px 16px 10px;
-      font-size: 11px; color: #a1a1aa;
-      display: flex; align-items: center; gap: 8px;
-      border-top: 1px solid rgba(255,255,255,0.08);
-    }
-    .identity-row[hidden] { display: none; }
-    .identity-row span { flex: 1; }
-    .identity-row button {
-      font: inherit; font-size: 11px; padding: 3px 10px; cursor: pointer;
-      color: #e4e4e7; background: transparent;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
-    }
-    .identity-row button:hover { background: rgba(255,255,255,0.06); }
-    .identity-row button:focus-visible { outline: 2px solid #22c55e; outline-offset: 1px; }
+      .identity-row {
+        padding: 8px 16px 10px;
+        font-size: 11px;
+        color: #a1a1aa;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .identity-row[hidden] {
+        display: none;
+      }
+      .identity-row span {
+        flex: 1;
+      }
+      .identity-row button {
+        font: inherit;
+        font-size: 11px;
+        padding: 3px 10px;
+        cursor: pointer;
+        color: #e4e4e7;
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 6px;
+      }
+      .identity-row button:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .identity-row button:focus-visible {
+        outline: 2px solid #22c55e;
+        outline-offset: 1px;
+      }
 
-    .recent { padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.08); }
-    .recent ul { list-style: none; }
-    .recent li { padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 12px; }
-    .recent li:first-child { border-top: 0; padding-top: 0; }
-    .recent .r-head { display: flex; justify-content: space-between; gap: 8px; color: #a1a1aa; }
-    .recent .r-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; }
-    .recent .r-time { color: #71717a; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .recent .r-rules { color: #e4e4e7; margin-top: 2px; }
-    .recent .r-action { color: #71717a; }
-    .recent .r-action.allowed { color: #f59e0b; }
-    .recent .empty { font-size: 12px; color: #52525b; }
-    .settings-link {
-      display: block; width: calc(100% - 32px); margin: 10px 16px 4px; padding: 7px 10px;
-      font: inherit; font-size: 12px; color: #e4e4e7; background: transparent; cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
-    }
-    .settings-link:hover { background: rgba(255,255,255,0.06); }
-    .settings-link:focus-visible, .switch input:focus-visible + .slider { outline: 2px solid #22c55e; outline-offset: 2px; }
+      .recent {
+        padding: 12px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .recent ul {
+        list-style: none;
+      }
+      .recent li {
+        padding: 6px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        font-size: 12px;
+      }
+      .recent li:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .recent .r-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        color: #a1a1aa;
+      }
+      .recent .r-host {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        font-size: 11px;
+      }
+      .recent .r-time {
+        color: #71717a;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .recent .r-rules {
+        color: #e4e4e7;
+        margin-top: 2px;
+      }
+      .recent .r-action {
+        color: #71717a;
+      }
+      .recent .r-action.allowed {
+        color: #f59e0b;
+      }
+      .recent .empty {
+        font-size: 12px;
+        color: #52525b;
+      }
+      .settings-link {
+        display: block;
+        width: calc(100% - 32px);
+        margin: 10px 16px 4px;
+        padding: 7px 10px;
+        font: inherit;
+        font-size: 12px;
+        color: #e4e4e7;
+        background: transparent;
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 6px;
+      }
+      .settings-link:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .settings-link:focus-visible,
+      .switch input:focus-visible + .slider {
+        outline: 2px solid #22c55e;
+        outline-offset: 2px;
+      }
 
-    .footer {
-      padding: 8px 16px;
-      text-align: center;
-      font-size: 10px; color: #3f3f46;
-    }
-    .footer a { color: inherit; text-decoration: none; }
-    .footer a:hover { color: #71717a; }
-  </style>
-</head>
-<body>
+      .footer {
+        padding: 8px 16px;
+        text-align: center;
+        font-size: 10px;
+        color: #3f3f46;
+      }
+      .footer a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .footer a:hover {
+        color: #71717a;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="logo">
+        <img src="../icons/logo.svg" alt="" width="18" height="18" /><span class="word">Anti<span>pastar</span></span>
+      </div>
+    </div>
 
-<div class="header">
-  <div class="logo"><img src="../icons/logo.svg" alt="" width="18" height="18"><span class="word">Paste<span>gate</span></span></div>
-</div>
+    <div class="toggle-row">
+      <div class="status-group">
+        <div class="status-dot" id="status-dot"></div>
+        <span class="status-text" id="status-text">Aktiv</span>
+      </div>
+      <div class="toggle-ctl">
+        <!-- Shown when the organisation locks the switch (enforce or allow_bypass=false) -->
+        <span class="managed" id="toggle-managed" hidden></span>
+        <label class="switch">
+          <input type="checkbox" id="enable-toggle" aria-labelledby="status-text" aria-describedby="toggle-managed" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
 
-<div class="toggle-row">
-  <div class="status-group">
-    <div class="status-dot" id="status-dot"></div>
-    <span class="status-text" id="status-text">Aktiv</span>
-  </div>
-  <div class="toggle-ctl">
-    <!-- Shown when the organisation locks the switch (enforce or allow_bypass=false) -->
-    <span class="managed" id="toggle-managed" hidden></span>
-    <label class="switch">
-      <input type="checkbox" id="enable-toggle" aria-labelledby="status-text" aria-describedby="toggle-managed">
-      <span class="slider"></span>
-    </label>
-  </div>
-</div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-num" id="stat-today">0</div>
+        <div class="stat-lbl" id="lbl-today">Heute</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="stat-total">0</div>
+        <div class="stat-lbl" id="lbl-total">Gesamt</div>
+      </div>
+    </div>
 
-<div class="stats">
-  <div class="stat">
-    <div class="stat-num" id="stat-today">0</div>
-    <div class="stat-lbl" id="lbl-today">Heute</div>
-  </div>
-  <div class="stat">
-    <div class="stat-num" id="stat-total">0</div>
-    <div class="stat-lbl" id="lbl-total">Gesamt</div>
-  </div>
-</div>
+    <div class="server-section">
+      <div class="section-title" id="lbl-server">Server</div>
+      <div class="server-row">
+        <div class="server-dot" id="server-dot"></div>
+        <span class="server-url-text" id="server-url-label">–</span>
+      </div>
+    </div>
 
-<div class="server-section">
-  <div class="section-title" id="lbl-server">Server</div>
-  <div class="server-row">
-    <div class="server-dot" id="server-dot"></div>
-    <span class="server-url-text" id="server-url-label">–</span>
-  </div>
-</div>
+    <div class="queue-row" id="queue-status">–</div>
 
-<div class="queue-row" id="queue-status">–</div>
+    <div class="identity-row" id="identity-row" hidden>
+      <span id="identity-text"></span>
+      <button type="button" id="identity-allow"></button>
+    </div>
 
-<div class="identity-row" id="identity-row" hidden>
-  <span id="identity-text"></span>
-  <button type="button" id="identity-allow"></button>
-</div>
+    <section class="recent" aria-labelledby="recent-h">
+      <h2 class="section-title" id="recent-h"></h2>
+      <ul id="recent-list"></ul>
+      <p class="empty" id="recent-empty" hidden></p>
+    </section>
 
-<section class="recent" aria-labelledby="recent-h">
-  <h2 class="section-title" id="recent-h"></h2>
-  <ul id="recent-list"></ul>
-  <p class="empty" id="recent-empty" hidden></p>
-</section>
+    <button type="button" class="settings-link" id="open-settings"></button>
 
-<button type="button" class="settings-link" id="open-settings"></button>
+    <div class="footer">
+      <span id="version"></span> · <a data-repo-link target="_blank" rel="noopener noreferrer" id="product-link"></a>
+      <span data-i18n="about_by"></span> <a data-author-link target="_blank" rel="noopener noreferrer"></a>
+    </div>
 
-<div class="footer"><span id="version"></span> · <a href="https://github.com/Bumihd/pastegate" target="_blank" rel="noopener noreferrer">Pastegate by Bumihd</a></div>
-
-<!-- config.js is only present if the extension was built by the dashboard -->
-<script src="../config.js" onerror="void 0"></script>
-<script src="../locales/en.js"></script>
-<script src="../locales/de.js"></script>
-<script src="../locales/fr.js"></script>
-<script src="../locales/es.js"></script>
-<script src="../i18n.js"></script>
-<script src="../custom-rules.js"></script>
-<script src="../prefs.js"></script>
-<script src="../ui-common.js"></script>
-<script src="popup.js"></script>
-</body>
+    <!-- config.js is only present if the extension was built by the dashboard -->
+    <script src="../config.js" onerror="void 0"></script>
+    <script src="../locales/en.js"></script>
+    <script src="../locales/de.js"></script>
+    <script src="../locales/fr.js"></script>
+    <script src="../locales/es.js"></script>
+    <script src="../i18n.js"></script>
+    <script src="../custom-rules.js"></script>
+    <script src="../prefs.js"></script>
+    <script src="../ui-common.js"></script>
+    <script src="popup.js"></script>
+  </body>
 </html>

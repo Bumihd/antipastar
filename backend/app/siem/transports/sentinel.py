@@ -60,6 +60,8 @@ CLOUDS = {
 }
 
 SECRET_CLIENT_SECRET = 'client_secret'
+# Stream of the data collection rule in docs/siem (until 0.3 'Custom-PastegateEvents')
+DEFAULT_STREAM = 'Custom-AntipastarEvents'
 
 _GUID = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
@@ -69,7 +71,7 @@ class SentinelConfig(BaseModel):
     client_id: str = Field(pattern=_GUID)
     endpoint: str = Field(max_length=255)
     dcr_immutable_id: str = Field(pattern=r'^dcr-[0-9a-f]{32}$')
-    stream_name: str = Field(default='Custom-PastegateEvents', pattern=r'^Custom-[A-Za-z0-9_]{1,100}$')
+    stream_name: str = Field(default=DEFAULT_STREAM, pattern=r'^Custom-[A-Za-z0-9_]{1,100}$')
     cloud: Literal['public', 'usgov', 'china'] = 'public'
 
     @field_validator('endpoint')

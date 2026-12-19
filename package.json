@@ -1,5 +1,5 @@
 {
-  "name": "pastegate-lint",
+  "name": "antipastar-lint",
   "private": true,
   "description": "Lint and format checks for the dashboard and the extension",
   "scripts": {

@@ -1,12 +1,15 @@
 # app/siem/transports/syslog.py
 # Syslog (RFC 5424) over TLS (RFC 5425), plain TCP (RFC 6587) or UDP (RFC 5426).
 #
-#   <PRI>1 TIMESTAMP HOSTNAME pastegate - MSGID - MSG
+#   <PRI>1 TIMESTAMP HOSTNAME antipastar - MSGID - MSG
+#
+# The default APP-NAME 'antipastar' is a stable identifier: receivers filter on
+# it (e.g. Wazuh decoders). Until 0.3 it was 'pastegate' (former name).
 #
 # MSG is the event document as compact JSON. It is pure ASCII (non-ASCII
 # characters escaped as \uXXXX, which JSON allows), so no BOM is needed – a BOM
 # in front of the JSON breaks receivers that decode MSG as JSON (e.g. Wazuh).
-# No structured data until Pastegate has an IANA enterprise number.
+# No structured data until Antipastar has an IANA enterprise number.
 #
 # Framing on TCP/TLS: 'lf' (one message per line, the default) or 'octet'
 # (octet counting, RFC 5425 – preselected for TLS). UDP: one datagram per
@@ -17,6 +20,7 @@
 # is an integration secret. There is deliberately no switch to disable the
 # verification: a self-signed server is trusted by entering its certificate as CA.
 
+import bisect
 import json
 import os
 import re
@@ -32,6 +36,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.core.config import get_settings
 from app.models.models import SiemIntegration
 from app.siem import credentials
+from app.siem.schema import PRODUCT_KEY
 from app.siem.worker import BudgetExhausted, PermanentError, TransientError, deadline_passed
 
 TIMEOUT_SECONDS = 10
@@ -69,21 +74,40 @@ FACILITIES = {
     'local6': 22,
     'local7': 23,
 }
-# Pastegate severity → syslog severity (crit, err, warning, notice; info without findings)
+# Finding severity → syslog severity (crit, err, warning, notice; info without findings)
 SEVERITIES = {'critical': 2, 'high': 3, 'medium': 4, 'low': 5, None: 6}
 
 # PRINTUSASCII without space, as the header fields require
 _HEADER_FIELD = r'^[!-~]+$'
 
 SECRET_CLIENT_KEY = 'tls_client_key'
+DEFAULT_APP_NAME = 'antipastar'
 
 # Unencrypted PEM private key (PKCS#8, PKCS#1 RSA, SEC 1 EC, DSA). Password
 # protected keys are not supported: OpenSSL would ask for the password on a
 # terminal, which blocks the worker. Checked by the API before storing and
 # again when the key is loaded.
-_PEM_PRIVATE_KEY = re.compile(
-    r'-----BEGIN ((?:RSA |EC |DSA )?PRIVATE KEY)-----\r?\n.+?\r?\n-----END \1-----', re.DOTALL
-)
+#
+# Accepted: a BEGIN line, at least one character, a newline, then the END line
+# of the same kind. One regex with a lazy body and a backreference was
+# quadratic on large input with many BEGIN lines (each start scanned to the
+# end); markers are found once each and paired by position instead.
+_PEM_BEGIN = re.compile(r'-----BEGIN ((?:RSA |EC |DSA )?PRIVATE KEY)-----\r?\n')
+_PEM_END = re.compile(r'(?<=\n)-----END ((?:RSA |EC |DSA )?PRIVATE KEY)-----')
+
+
+def _has_private_key_block(pem: str) -> bool:
+    ends: dict[str, list[int]] = {}
+    for m in _PEM_END.finditer(pem):
+        ends.setdefault(m.group(1), []).append(m.start())
+    for m in _PEM_BEGIN.finditer(pem):
+        starts = ends.get(m.group(1), [])
+        # END must leave room for one body character and the newline before it
+        if bisect.bisect_left(starts, m.end() + 2) < len(starts):
+            return True
+    return False
+
+
 _PEM_ENCRYPTED = ('ENCRYPTED PRIVATE KEY', 'Proc-Type: 4,ENCRYPTED')
 CLIENT_KEY_ENCRYPTED = 'TLS client key is password protected (not supported)'
 CLIENT_KEY_INVALID = 'TLS client key is not a PEM private key'
@@ -95,7 +119,7 @@ def client_key_problem(pem: str) -> str | None:
     text check only; never returns any part of the input."""
     if any(marker in pem for marker in _PEM_ENCRYPTED):
         return CLIENT_KEY_ENCRYPTED
-    if not _PEM_PRIVATE_KEY.search(pem):
+    if not _has_private_key_block(pem):
         return CLIENT_KEY_INVALID
     return None
 
@@ -112,7 +136,7 @@ class SyslogConfig(BaseModel):
     transport: Literal['tls', 'tcp', 'udp'] = 'tls'
     framing: Literal['lf', 'octet'] | None = None  # None: octet for TLS, lf otherwise
     facility: Literal[tuple(FACILITIES)] = 'local4'  # type: ignore[valid-type]
-    app_name: str = Field(default='pastegate', max_length=48, pattern=_HEADER_FIELD)
+    app_name: str = Field(default=DEFAULT_APP_NAME, max_length=48, pattern=_HEADER_FIELD)
     hostname: str | None = Field(default=None, max_length=255, pattern=_HEADER_FIELD)
     tls_ca_pem: str | None = Field(default=None, max_length=65536)
     tls_server_name: str | None = Field(default=None, max_length=253)
@@ -140,8 +164,8 @@ def _hostname(cfg: SyslogConfig) -> str:
 
 def format_message(doc: dict, cfg: SyslogConfig, *, max_bytes: int | None = None) -> bytes:
     """One RFC 5424 message (without framing). With max_bytes, findings are
-    dropped from the end until the message fits (pastegate.findings_truncated)."""
-    pri = FACILITIES[cfg.facility] * 8 + SEVERITIES.get(doc.get('pastegate', {}).get('severity'), 6)
+    dropped from the end until the message fits (antipastar.findings_truncated)."""
+    pri = FACILITIES[cfg.facility] * 8 + SEVERITIES.get(doc.get(PRODUCT_KEY, {}).get('severity'), 6)
     event = doc.get('event', {})
     header = (
         f'<{pri}>1 {event.get("created") or doc["@timestamp"]} {_hostname(cfg)} '
@@ -151,10 +175,10 @@ def format_message(doc: dict, cfg: SyslogConfig, *, max_bytes: int | None = None
     if max_bytes is None or len(message) <= max_bytes:
         return message
 
-    findings = list(doc.get('pastegate', {}).get('findings', []))
+    findings = list(doc.get(PRODUCT_KEY, {}).get('findings', []))
     while findings:
         findings.pop()
-        cut = {**doc, 'pastegate': {**doc['pastegate'], 'findings': findings, 'findings_truncated': True}}
+        cut = {**doc, PRODUCT_KEY: {**doc[PRODUCT_KEY], 'findings': findings, 'findings_truncated': True}}
         message = (header + _json(cut)).encode('ascii')
         if len(message) <= max_bytes:
             return message
@@ -202,7 +226,7 @@ class SyslogTransport:
                 raise ValueError(problem)
             # load_cert_chain only reads files: private temp file (0600, PrivateTmp
             # under systemd), removed right after loading
-            fd, path = tempfile.mkstemp(prefix='pastegate-mtls-', suffix='.pem')
+            fd, path = tempfile.mkstemp(prefix='antipastar-mtls-', suffix='.pem')
             try:
                 with os.fdopen(fd, 'w') as f:
                     f.write(self.cfg.tls_client_cert_pem.strip() + '\n' + self._client_key_pem.strip() + '\n')

@@ -1,6 +1,7 @@
 import React, { ReactNode, ErrorInfo } from 'react'
 import { browserLang, getStoredLang, makeT, matchLang, type Lang } from '../lib/i18n'
 import { Btn } from './ui/Card'
+import { PRODUCT_NAME } from '../lib/brand'
 
 /**
  * The ErrorBoundary sits OUTSIDE the LangProvider (it must also catch its crashes),
@@ -37,7 +38,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     // Production: send to external logging (Sentry etc.) — console only here
-    console.error('Pastegate UI crash:', error, info.componentStack)
+    console.error(`${PRODUCT_NAME} UI crash:`, error, info.componentStack)
   }
 
   reset = () => {

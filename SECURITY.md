@@ -1,6 +1,6 @@
 # Security Policy
 
-Pastegate is a clipboard-DLP tool that handles authentication secrets, API
+Antipastar is a clipboard-DLP tool that handles authentication secrets, API
 keys and (hashed) device identifiers. Security reports are taken seriously.
 
 ## Reporting a vulnerability

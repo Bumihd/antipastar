@@ -1,9 +1,9 @@
-// Pastegate – locales/de.js
-(globalThis.PG_LOCALES = globalThis.PG_LOCALES || {}).de = {
+// Antipastar – locales/de.js
+(globalThis.AP_LOCALES = globalThis.AP_LOCALES || {}).de = {
   lang_name: 'Deutsch',
 
   // Popup
-  popup_title: 'Pastegate',
+  popup_title: '{product}',
   popup_subtitle: 'Clipboard-Schutz',
   status_active: 'Aktiv',
   status_paused: 'Pausiert',
@@ -32,7 +32,7 @@
   save_testing: 'Wird getestet…',
 
   // Warn-Overlay
-  warn_title: 'Pastegate',
+  warn_title: '{product}',
   warn_subtitle: 'Sensible Daten erkannt',
   warn_severity_critical: 'Kritisch',
   warn_severity_high: 'Hoch',
@@ -50,7 +50,7 @@
   reload_hint: 'Extension wurde aktualisiert. Bitte diese Seite neu laden (F5) damit der Schutz wieder aktiv wird.',
 
   // Options page, popup history, onboarding
-  opt_title: 'Pastegate-Einstellungen',
+  opt_title: '{product}-Einstellungen',
   opt_intro: 'Diese Einstellungen bleiben in deinem Browser. Nichts wird irgendwohin gesendet.',
   opt_not_in_effect: 'Nicht wirksam – von deiner Organisation verwaltet',
   opt_intro_server:
@@ -76,7 +76,7 @@
   opt_site_remove: 'Entfernen',
   opt_site_remove_label: 'Ausnahme für {site} entfernen',
   opt_cat_h: 'Regelkategorien',
-  opt_cat_intro: 'Wähle, bei welchen Arten von Daten Pastegate warnt.',
+  opt_cat_intro: 'Wähle, bei welchen Arten von Daten {product} warnt.',
   opt_cat_cloud: 'Cloud-Schlüssel',
   opt_cat_cloud_desc: 'AWS, Google Cloud, Azure und weitere Cloud-Plattformen',
   opt_cat_services: 'API-Schlüssel von Diensten',
@@ -106,6 +106,10 @@
   opt_hist_clear: 'Verlauf löschen',
   opt_hist_cleared: 'Verlauf gelöscht.',
   opt_hist_clear_failed: 'Der Verlauf konnte nicht gelöscht werden. Versuche es gleich noch einmal.',
+  opt_about_h: 'Über',
+  opt_about_license: 'Open Source unter der Apache License 2.0',
+  opt_about_source: 'Quellcode',
+  about_by: 'von',
   opt_hist_col_time: 'Zeit',
   opt_hist_col_site: 'Website',
   opt_hist_col_rules: 'Regeln',
@@ -115,10 +119,10 @@
   action_allowed: 'Trotzdem eingefügt',
   popup_recent: 'Letzte Warnungen',
   popup_settings: 'Einstellungen und Verlauf',
-  onb_title: 'Pastegate ist aktiv',
-  onb_what_h: 'Was Pastegate macht',
+  onb_title: '{product} ist aktiv',
+  onb_what_h: 'Was {product} macht',
   onb_what:
-    'Bevor Text in einer Website landet, prüft Pastegate ihn auf Passwörter, API-Schlüssel und Personendaten. Findet es etwas, fragt es zuerst nach – du entscheidest, ob eingefügt wird.',
+    'Bevor Text in einer Website landet, prüft {product} ihn auf Passwörter, API-Schlüssel und Personendaten. Findet es etwas, fragt es zuerst nach – du entscheidest, ob eingefügt wird.',
   onb_privacy_h: 'Deine Privatsphäre',
   onb_privacy_1: 'Die Prüfung läuft vollständig in deinem Browser.',
   onb_privacy_2: 'Der eingefügte Text wird nie gespeichert oder gesendet.',

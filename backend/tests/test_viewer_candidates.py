@@ -30,3 +30,29 @@ def test_other_roles_get_no_viewer_list(client, make_user, login, role):
 
 def test_user_list_stays_admin_only(client, make_user, login):
     assert client.get('/api/v1/admin/users', headers=login(make_user(UserRole.itsec).username)).status_code == 403
+
+
+@pytest.mark.parametrize('role', [UserRole.itsec, UserRole.infosec])
+def test_group_scoped_roles_see_viewers_of_their_org_with_id_and_username_only(client, login, role):
+    """Group-scoped itsec/infosec need the viewer list to assign devices in
+    their group: id and username of the organisation's viewers, never the
+    e-mail address or another field, never a viewer of another organisation."""
+    from app.models.models import Group, RoleAssignment
+    from tests.conftest import add_user, default_org, org_session
+    from tests.tenancy.conftest import add_org
+
+    org = default_org()
+    viewer = add_user(org, UserRole.viewer, username='viewer-here')
+    add_user(add_org('elsewhere'), UserRole.viewer, username='viewer-there')
+    user = add_user(org, role=None, username=f'grp-{role.value}')
+    with org_session(org) as s:
+        group = Group(name='G', kind='location')
+        s.add(group)
+        s.flush()
+        s.add(RoleAssignment(user_id=user.id, role=role, scope_type='group', scope_id=group.id))
+        s.commit()
+
+    r = client.get(URL, headers=login(user.username))
+    assert r.status_code == 200, r.text
+    assert r.json() == [{'id': str(viewer.id), 'username': 'viewer-here'}]
+    assert '@example.com' not in r.text

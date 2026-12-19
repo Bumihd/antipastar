@@ -1,5 +1,10 @@
 # app/siem/schema.py
-# The event document that leaves Pastegate, loosely following ECS 8.x.
+# The event document that leaves Antipastar, loosely following ECS 8.x.
+#
+# Field names and values carry the product name ('antipastar' object,
+# event.module/dataset, observer vendor/product, AntipastarVersion): SIEM rules
+# and queries of users match on them. Until 0.3 they carried the former name
+# Pastegate; migration 0018_siem_names renamed the queued documents.
 #
 # Only what is listed in EventRecord can end up in a document: the serializer
 # never sees the Device row, so the identity (identity_enc) and the manual
@@ -31,6 +36,14 @@ from app.models.models import EventAction, Severity
 SCHEMA_VERSION = '1.0'
 SCHEMA_MAJORS = (1,)
 ECS_VERSION = '8.11'
+
+# Identifiers of the document, written out instead of taken from app.core.brand:
+# they are a contract with SIEM rules and change only with a schema version.
+PRODUCT_KEY = 'antipastar'  # top-level object of the product fields, event.module
+VENDOR = 'Antipastar'  # observer.vendor and observer.product
+DATASET_PASTE = 'antipastar.paste'
+DATASET_TEST = 'antipastar.test'
+VERSION_COLUMN = 'AntipastarVersion'  # Sentinel row
 
 SEVERITY_LEVEL = {Severity.low: 1, Severity.medium: 2, Severity.high: 3, Severity.critical: 4}
 
@@ -99,8 +112,8 @@ def _render_v1(record: EventRecord, include_url_hash: bool) -> dict:
     event = {
         'id': str(record.id),
         'kind': 'alert',
-        'module': 'pastegate',
-        'dataset': 'pastegate.paste',
+        'module': PRODUCT_KEY,
+        'dataset': DATASET_PASTE,
         'category': ['intrusion_detection'],
         'type': ['allowed' if record.action == EventAction.allowed else 'denied'],
         'action': record.action.value,
@@ -109,13 +122,13 @@ def _render_v1(record: EventRecord, include_url_hash: bool) -> dict:
     if top:
         event['severity'] = SEVERITY_LEVEL[top.severity]
 
-    pastegate = {
+    product = {
         'device_hash': record.device_hash,
         'severity': top.severity.value if top else None,
         'findings': [{'rule_id': safe_rule_id(f.rule_id), 'severity': f.severity.value} for f in record.findings],
     }
     if include_url_hash:
-        pastegate['url_hash'] = record.url_hash
+        product['url_hash'] = record.url_hash
 
     doc = {
         '@timestamp': _iso(record.ts),
@@ -127,11 +140,11 @@ def _render_v1(record: EventRecord, include_url_hash: bool) -> dict:
         doc['rule'] = {'id': safe_rule_id(top.rule_id)}
     if host := safe_host(record.host):
         doc['url'] = {'domain': host}
-    observer = {'vendor': 'Pastegate', 'product': 'Pastegate', 'version': __version__}
+    observer = {'vendor': VENDOR, 'product': VENDOR, 'version': __version__}
     if hostname := _observer_hostname():
         observer['hostname'] = hostname
     doc['observer'] = observer
-    doc['pastegate'] = pastegate
+    doc[PRODUCT_KEY] = product
     return doc
 
 
@@ -140,7 +153,7 @@ def to_sentinel(doc: dict) -> dict:
     (column names without '@' or '.'). Deterministic: same document, same row.
     Host and rule ids are checked again: the row may have been queued by an
     older version."""
-    event, pg = doc['event'], doc['pastegate']
+    event, pg = doc['event'], doc[PRODUCT_KEY]
     findings = [{**f, 'rule_id': safe_rule_id(f.get('rule_id'))} if isinstance(f, dict) else f for f in pg['findings']]
     return {
         'TimeGenerated': doc['@timestamp'],
@@ -155,5 +168,5 @@ def to_sentinel(doc: dict) -> dict:
         'UrlHash': pg.get('url_hash'),
         'Findings': findings,
         'ReceivedAt': event['created'],
-        'PastegateVersion': doc['observer']['version'],
+        VERSION_COLUMN: doc['observer']['version'],
     }

@@ -31,7 +31,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-package
-          path: pastegate-${{ github.ref_name }}.zip*
+          path: antipastar-${{ github.ref_name }}.zip*
           retention-days: 7
 
   release:
@@ -55,5 +55,5 @@ jobs:
           python3 scripts/ci/release_notes.py "$GITHUB_REF_NAME" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           prerelease=""
           case "$GITHUB_REF_NAME" in *-alpha*|*-beta*|*-rc*) prerelease="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" $prerelease --title "Pastegate ${GITHUB_REF_NAME}" \
-            --notes-file "$RUNNER_TEMP/notes.md" pastegate-"${GITHUB_REF_NAME}".zip*
+          gh release create "$GITHUB_REF_NAME" $prerelease --title "Antipastar ${GITHUB_REF_NAME}" \
+            --notes-file "$RUNNER_TEMP/notes.md" antipastar-"${GITHUB_REF_NAME}".zip*

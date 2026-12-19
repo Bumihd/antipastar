@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.api.custom_rules import compiled_or_none, public_rule_id
 from app.core.app_settings import get_default_lang
 from app.core.database import get_db
-from app.core.deps import get_api_key, require_roles
-from app.models.models import ApiKey, CustomRule, DomainRule, UserRole
+from app.core.deps import get_api_key, require
+from app.models.models import ApiKey, CustomRule, DomainRule
 
 router = APIRouter(prefix='/api/v1', tags=['config'])
 
@@ -86,7 +86,7 @@ def get_config(
 @router.get('/admin/domain-rules')
 def list_domain_rules(
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access=Depends(require('rules.manage')),
 ):
     rules = db.query(DomainRule).all()
     return [
@@ -105,7 +105,7 @@ def list_domain_rules(
 def create_domain_rule(
     body: DomainRuleIn,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access=Depends(require('rules.manage')),
 ):
     # Check for duplicates
     existing = db.query(DomainRule).filter_by(pattern=body.pattern).first()
@@ -125,7 +125,7 @@ def create_domain_rule(
 def delete_domain_rule(
     rule_id: str,
     db: Session = Depends(get_db),
-    user=Depends(require_roles(UserRole.admin, UserRole.itsec, UserRole.infosec)),
+    access=Depends(require('rules.manage')),
 ):
     rule = db.query(DomainRule).filter_by(id=rule_id).first()
     if rule:

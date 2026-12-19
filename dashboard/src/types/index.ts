@@ -5,8 +5,19 @@ export type DomainMode = 'warn' | 'hard_block' | 'allow'
 export interface User {
   username: string
   email: string
+  // Highest org-wide role (viewer when there is none)
   role: Role
+  roles: Role[]
   totp_enabled: boolean
+  // Organisation of the session
+  org: { id: string; name: string; slug: string }
+  multi_tenant: boolean
+  // permission → 'org' (whole organisation) or 'scoped' (devices of the user's assignments)
+  permissions: Record<string, 'org' | 'scoped'>
+  // No device in any scope (viewer without devices → empty state)
+  empty_scope: boolean
+  // Active admins of the organisation; only for org admins, else null
+  admin_count: number | null
 }
 
 export interface Device {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pastegate — tests for locales (locales/*.js) and language resolution (i18n.js).
+// Antipastar — tests for locales (locales/*.js) and language resolution (i18n.js).
 // Runs without a browser. Usage: node extension/tests/i18n.test.js   (exit code 1 on failures)
 
 const fs = require('fs');
@@ -13,7 +13,7 @@ const csFiles = manifest.content_scripts[0].js;
 const localeFiles = csFiles.filter(f => f.startsWith('locales/'));
 for (const f of localeFiles) require(path.join(root, f));
 const i18n = require('../i18n.js');
-const L = globalThis.PG_LOCALES;
+const L = globalThis.AP_LOCALES;
 
 let pass = 0,
   fail = 0;
@@ -185,6 +185,33 @@ check('setI18nLang() ignores unknown language', i18n.getI18nLang(), 'fr');
 i18n.setI18nLang('es');
 check('t() es', i18n.t('btn_paste'), 'Pegar de todos modos');
 i18n.setI18nLang('en');
+
+// ── Product name ──────────────────────────────────────────────────
+// One constant (i18n.js PRODUCT_NAME); translations use {product}, filled by t().
+check('product name', i18n.PRODUCT_NAME, 'Antipastar');
+check('manifest name == PRODUCT_NAME', manifest.name, i18n.PRODUCT_NAME);
+check(
+  '<title> of the extension pages == PRODUCT_NAME',
+  ['popup/popup.html', 'options/options.html', 'onboarding/onboarding.html'].map(
+    f => (fs.readFileSync(path.join(root, f), 'utf8').match(/<title>([^<]*)<\/title>/) || [])[1],
+  ),
+  [i18n.PRODUCT_NAME, i18n.PRODUCT_NAME, i18n.PRODUCT_NAME],
+);
+check(
+  'no literal product name in the translations (use {product})',
+  Object.keys(L).flatMap(l =>
+    Object.entries(flatten(L[l]))
+      .filter(([, v]) => /antipastar|pastegate/i.test(String(v)))
+      .map(([k]) => `${l}.${k}`),
+  ),
+  [],
+);
+i18n.setI18nLang('en');
+check('t() fills {product}', [i18n.t('popup_title'), i18n.t('opt_title')], ['Antipastar', 'Antipastar settings']);
+i18n.setI18nLang('de');
+check('t() fills {product} (de)', i18n.t('onb_title'), 'Antipastar ist aktiv');
+check('t() explicit vars still apply', i18n.t('opt_site_limit', { n: 5 }).includes('5'), true);
+i18n.setI18nLang('fr');
 
 // ── resolveLang ───────────────────────────────────────────────────
 const S = ['de', 'en', 'fr', 'es'];

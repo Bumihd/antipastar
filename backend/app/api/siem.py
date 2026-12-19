@@ -26,17 +26,17 @@ from sqlalchemy.orm import Session
 
 from app.core import secretbox
 from app.core.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import require_user
 from app.core.i18n import _
-from app.models.models import AuditLog, EventAction, Severity, SiemIntegration, SiemOutbox, User, UserRole
+from app.models.models import AuditLog, EventAction, Severity, SiemIntegration, SiemOutbox, User
 from app.siem import credentials, health
-from app.siem.schema import EventRecord, render
+from app.siem.schema import DATASET_TEST, PRODUCT_KEY, VENDOR, EventRecord, render
 from app.siem.transports import file, sentinel, syslog
 
 router = APIRouter(prefix='/api/v1/admin/siem', tags=['siem'])
 
-RequireSiemRead = Depends(require_roles(UserRole.itsec, UserRole.infosec, UserRole.admin, UserRole.dataprivacy))
-RequireSiemWrite = Depends(require_roles(UserRole.itsec, UserRole.infosec))
+RequireSiemRead = Depends(require_user('siem.read'))
+RequireSiemWrite = Depends(require_user('siem.manage'))
 
 MAX_SECRET_LENGTH = 65536
 
@@ -440,7 +440,7 @@ def _strip_url_hash(db: Session, integration_id: uuid.UUID) -> None:
     db.execute(
         update(SiemOutbox)
         .where(SiemOutbox.integration_id == integration_id, SiemOutbox.status == 'pending')
-        .values(payload=SiemOutbox.payload.op('#-')(text("'{pastegate,url_hash}'::text[]")))
+        .values(payload=SiemOutbox.payload.op('#-')(text("'{antipastar,url_hash}'::text[]")))
     )
 
 
@@ -464,13 +464,13 @@ def delete_integration(
     return Response(status_code=204)
 
 
-TEST_DATASET = 'pastegate.test'
-TEST_DEVICE_HASH = 'pastegate-test'
+TEST_TAG = 'antipastar-test'
+TEST_DEVICE_HASH = TEST_TAG
 
 
 def build_test_document(integration: SiemIntegration, test_id: uuid.UUID, now: datetime) -> dict:
     """A regular v1 document without real data, marked as a test: event.dataset
-    'pastegate.test', pastegate.test true, device hash 'pastegate-test'."""
+    'antipastar.test', antipastar.test true, device hash 'antipastar-test'."""
     record = EventRecord(
         id=test_id,
         ts=now,
@@ -481,10 +481,10 @@ def build_test_document(integration: SiemIntegration, test_id: uuid.UUID, now: d
         device_hash=TEST_DEVICE_HASH,
     )
     doc = render(record, major=integration.schema_major, include_url_hash=integration.include_url_hash)
-    doc['event']['dataset'] = TEST_DATASET
-    doc['message'] = 'Pastegate test event (no real data)'
-    doc['tags'] = ['pastegate-test']
-    doc['pastegate']['test'] = True
+    doc['event']['dataset'] = DATASET_TEST
+    doc['message'] = f'{VENDOR} test event (no real data)'
+    doc['tags'] = [TEST_TAG]
+    doc[PRODUCT_KEY]['test'] = True
     return doc
 
 

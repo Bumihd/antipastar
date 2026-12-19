@@ -5,6 +5,7 @@ import { orgSettings } from '../../lib/api'
 import { FALLBACK_LANG, isLang, type Lang } from '../../lib/i18n'
 import { Card, Btn, Alert } from '../../components/ui/Card'
 import { LanguageSelect } from '../../components/ui/LanguageSelect'
+import { PRODUCT_NAME, PRODUCT_SLUG } from '../../lib/brand'
 
 export default function Settings() {
   const { t, applyOrgLang } = useLang()
@@ -154,8 +155,8 @@ export default function Settings() {
               <code style={{ color: 'var(--text)' }}>{window.location.origin}/api/v1/auth/azure/callback</code>
             </Alert>
             <p style={hint}>
-              {t('settings_azure_rolemap')} <code>pastegate-itsec</code>, <code>pastegate-admin</code>,{' '}
-              <code>pastegate-management</code>, <code>pastegate-dataprivacy</code>.
+              {t('settings_azure_rolemap')} <code>{PRODUCT_SLUG}-itsec</code>, <code>{PRODUCT_SLUG}-admin</code>,{' '}
+              <code>{PRODUCT_SLUG}-management</code>, <code>{PRODUCT_SLUG}-dataprivacy</code>.
             </p>
           </div>
         )}
@@ -197,7 +198,7 @@ export default function Settings() {
                 style={inp}
                 value={ldapBindDn}
                 onChange={e => setLdapBindDn(e.target.value)}
-                placeholder="CN=pastegate,OU=ServiceAccounts,DC=example,DC=com"
+                placeholder={`CN=${PRODUCT_SLUG},OU=ServiceAccounts,DC=example,DC=com`}
               />
             </Field>
             <Field label={t('settings_ldap_bind_pass')}>
@@ -212,7 +213,7 @@ export default function Settings() {
               />
             </Field>
             <p style={hint}>
-              {t('settings_ldap_rolemap_pre')} <code>pastegate-itsec</code>, <code>pastegate-admin</code>{' '}
+              {t('settings_ldap_rolemap_pre')} <code>{PRODUCT_SLUG}-itsec</code>, <code>{PRODUCT_SLUG}-admin</code>{' '}
               {t('settings_ldap_rolemap_post')}
             </p>
             <Alert type="warning">{t('settings_ldap_phase2')}</Alert>
@@ -223,7 +224,7 @@ export default function Settings() {
       {/* Server-Info */}
       <Card title={t('settings_section_server')} style={cardGap}>
         {[
-          { label: t('settings_info_version'), value: `Pastegate v${__APP_VERSION__}` },
+          { label: t('settings_info_version'), value: `${PRODUCT_NAME} v${__APP_VERSION__}` },
           { label: t('settings_info_api'), value: '/api/v1' },
           { label: t('settings_info_license'), value: 'Apache-2.0' },
           { label: t('settings_info_server_url'), value: window.location.origin },

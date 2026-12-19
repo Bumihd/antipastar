@@ -1,11 +1,14 @@
 # app/core/i18n.py
 # Translation of API messages. Catalogs: app/locales/<lang>.json (flat, dotted keys).
 # New language: create the JSON file + add the code to SUPPORTED_LANGS. en.json is the reference.
+# The placeholder {product} is filled with the product name (app/core/brand.py).
 
 import json
 import os
 from contextvars import ContextVar
 from functools import lru_cache
+
+from app.core.brand import PRODUCT_NAME
 
 SUPPORTED_LANGS: tuple[str, ...] = ('de', 'en', 'fr', 'es')
 FALLBACK_LANG = 'en'
@@ -66,6 +69,8 @@ def parse_accept_language(header: str | None) -> str:
 def translate(key: str, lang: str | None = None, **vars) -> str:
     lang = lang or request_lang.get()
     msg = catalog(lang).get(key) or catalog(FALLBACK_LANG).get(key) or key
+    if '{product}' in msg:
+        vars = {'product': PRODUCT_NAME, **vars}
     if vars:
         try:
             return msg.format(**vars)
