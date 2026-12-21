@@ -6,6 +6,6 @@
     "test": "node smoke.test.mjs"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "playwright": "1.66.1"
   }
 }
